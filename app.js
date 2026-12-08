@@ -428,20 +428,154 @@ $('fullscreenMap').addEventListener('click', async () => {
 });
 document.addEventListener('fullscreenchange', () => setTimeout(() => map.resize(), 50));
 
-/* ---------- AI drawer ---------- */
+/* ---------- AI drawer (Agentic Sports Assistant) ---------- */
 
+const chatHistory = [];
 function openDrawer() { $('aiDrawer').classList.add('open'); $('drawerBackdrop').classList.add('open'); setTimeout(() => $('chatInput').focus(), 200); }
 function closeDrawer() { $('aiDrawer').classList.remove('open'); $('drawerBackdrop').classList.remove('open'); }
-function addMessage(text, user = false) { const div = document.createElement('div'); div.className = user ? 'user-message' : 'bot-message'; div.textContent = text; $('chatBody').append(div); $('chatBody').scrollTop = $('chatBody').scrollHeight; }
+
+function formatAgentText(text) {
+  return escapeHtml(text)
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/\n/g, '<br>');
+}
+
+function addMessage(text, { user = false, recommendedIds = [], appliedBadge = '' } = {}) {
+  const div = document.createElement('div');
+  div.className = user ? 'user-message' : 'bot-message';
+  if (user) {
+    div.textContent = text;
+  } else {
+    let html = '';
+    if (appliedBadge) html += `<div class="agent-action-badge">✦ ${escapeHtml(appliedBadge)}</div>`;
+    html += `<div class="agent-text">${formatAgentText(text)}</div>`;
+    const recs = recommendedIds.map(id => state.places.get(id)).filter(Boolean);
+    if (recs.length) {
+      html += `<div class="agent-picks">${recs.map(p =>
+        `<button type="button" class="agent-pick" data-place-id="${escapeHtml(p.id)}">${iconFor(p)} <span>${escapeHtml(p.name)}</span> <em>↗</em></button>`
+      ).join('')}</div>`;
+    }
+    div.innerHTML = html;
+  }
+  $('chatBody').append(div);
+  $('chatBody').scrollTop = $('chatBody').scrollHeight;
+}
+
+$('chatBody').addEventListener('click', e => {
+  const pick = e.target.closest('.agent-pick');
+  if (!pick) return;
+  const id = pick.dataset.placeId;
+  if (window.innerWidth <= 680) closeDrawer();
+  selectPlace(id, { fly: true, scrollCard: true });
+});
+
+function buildAgentCandidatePlaces(question) {
+  const all = [...state.places.values()];
+  if (!all.length) return [];
+  const parsed = parseSearch(question);
+  const distBase = state.location || WARSAW;
+  const byDist = list => [...list].sort((a, b) => (b.named - a.named) || (distanceKm(a, distBase) - distanceKm(b, distBase)));
+
+  const candidates = new Map();
+  const push = list => { for (const p of list) { if (candidates.size >= 60) break; candidates.set(p.id, p); } };
+
+  // 1. Exact matches for question's parsed intent (sport + area + amenities)
+  const strictIntent = {};
+  if (parsed.sport) strictIntent.sport = parsed.sport;
+  if (parsed.area) strictIntent.area = parsed.area;
+  if (parsed.water) strictIntent.water = true;
+  if (parsed.sauna) strictIntent.sauna = true;
+  if (parsed.jacuzzi) strictIntent.jacuzzi = true;
+  if (Object.keys(strictIntent).length) {
+    push(byDist(all.filter(p => matchesPlace(p, strictIntent))));
+    // Also relax amenities if strict sport+amenity yielded few OSM matches (e.g. padel + sauna)
+    if (parsed.sport && candidates.size < 25) {
+      push(byDist(all.filter(p => matchesPlace(p, { sport: parsed.sport, area: parsed.area || 'all' }))));
+    }
+    if ((parsed.sauna || parsed.jacuzzi || parsed.water) && candidates.size < 35) {
+      push(byDist(all.filter(p => matchesPlace(p, { area: parsed.area || 'all', sauna: parsed.sauna, jacuzzi: parsed.jacuzzi, water: parsed.water }))));
+    }
+  }
+  // 2. Currently visible / filtered places on the map
+  const vis = visibleList();
+  push(byDist(vis.length ? vis : filtered()));
+  // 3. Fallback named places across the region
+  if (candidates.size < 30) push(byDist(all));
+
+  return [...candidates.values()].slice(0, 60).map(p => ({
+    id: p.id,
+    name: p.name,
+    sports: p.sport.filter(s => s !== 'other').map(s => sportNames[s]),
+    amenities: p.amenities,
+    address: [p.address, areaLabel(p.area)].filter(Boolean).join(', '),
+    area: areaLabel(p.area),
+    distanceKm: +distanceKm(p, distBase).toFixed(1),
+    hours: p.hours,
+    website: p.website
+  }));
+}
+
+function applyAgentFilters(af) {
+  if (!af || typeof af !== 'object') return '';
+  const applied = [];
+  if (af.sport && (af.sport === 'all' || sportNames[af.sport])) {
+    state.filters.sport = af.sport;
+    if (af.sport !== 'all') applied.push(sportNames[af.sport]);
+  }
+  if (af.area) {
+    state.filters.area = af.area;
+    if (af.area !== 'all') applied.push(areaLabel(af.area));
+  }
+  if (typeof af.water === 'boolean') { state.filters.water = af.water; if (af.water) applied.push('Бассейн'); }
+  if (typeof af.sauna === 'boolean') { state.filters.sauna = af.sauna; if (af.sauna) applied.push('Сауна'); }
+  if (typeof af.jacuzzi === 'boolean') { state.filters.jacuzzi = af.jacuzzi; if (af.jacuzzi) applied.push('Джакузи'); }
+  state.filters.search = '';
+  state.filters.liveQuery = null;
+  $('searchInput').value = '';
+  syncControls();
+  // If strict combination yields 0 in OSM (e.g. padel + sauna tagged together), relax amenities on the map so pins appear
+  if (!filtered().length && state.filters.sport !== 'all' && (state.filters.sauna || state.filters.jacuzzi || state.filters.water)) {
+    state.filters.sauna = false; state.filters.jacuzzi = false; state.filters.water = false;
+    syncControls();
+  }
+  render();
+  if (af.area && af.area !== 'all') setArea(af.area);
+  else if (filtered().length) fitToMatches();
+  return applied.length ? `Фильтр карты: ${applied.join(' · ')}` : '';
+}
+
 async function askAI(question) {
-  addMessage(question, true);
-  const waiting = document.createElement('div'); waiting.className = 'bot-message'; waiting.textContent = 'Подбираю варианты…'; $('chatBody').append(waiting);
+  addMessage(question, { user: true });
+  const waiting = document.createElement('div');
+  waiting.className = 'bot-message agent-thinking';
+  waiting.textContent = 'Анализирую площадки на карте…';
+  $('chatBody').append(waiting);
+  $('chatBody').scrollTop = $('chatBody').scrollHeight;
   try {
-    const list = visibleList();
-    const matches = (list.length ? list : filtered()).slice(0, 60).map(p => ({ name: p.name, sports: p.sport.map(s => sportNames[s]), amenities: p.amenities, address: [p.address, areaLabel(p.area)].filter(Boolean).join(', ') }));
-    const response = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, places: matches, filters: state.filters }) });
-    const data = await response.json(); waiting.remove(); addMessage(data.answer || data.error || 'Не получилось ответить.');
-  } catch { waiting.remove(); addMessage('Не получилось связаться с AI. Проверь, что сервер запущен и OpenAI подключён.'); }
+    const matches = buildAgentCandidatePlaces(question);
+    const response = await fetch('/api/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, places: matches, filters: state.filters, history: chatHistory.slice(-6) })
+    });
+    const data = await response.json();
+    waiting.remove();
+    if (!response.ok) {
+      addMessage(data.error || 'Не получилось ответить.');
+      return;
+    }
+    const appliedBadge = applyAgentFilters(data.applyFilters);
+    const recs = Array.isArray(data.recommendedIds) ? data.recommendedIds : [];
+    const answer = data.answer || 'Не получилось ответить.';
+    addMessage(answer, { recommendedIds: recs, appliedBadge });
+    chatHistory.push({ role: 'user', text: question }, { role: 'assistant', text: answer });
+    if (recs[0] && state.places.has(recs[0])) {
+      selectPlace(recs[0], { fly: true, scrollCard: true });
+    }
+  } catch {
+    waiting.remove();
+    addMessage('Не получилось связаться с AI-агентом. Проверь интернет или подключение OpenAI на сервере.');
+  }
 }
 $('aiOpen').addEventListener('click', openDrawer); $('closeDrawer').addEventListener('click', closeDrawer); $('drawerBackdrop').addEventListener('click', closeDrawer);
 document.querySelectorAll('.suggestions button').forEach(b => b.addEventListener('click', () => { $('chatInput').value = b.textContent; $('chatForm').requestSubmit(); }));

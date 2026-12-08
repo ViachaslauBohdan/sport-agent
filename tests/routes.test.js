@@ -82,13 +82,31 @@ test('AI route validates question, caps context and returns the model response',
     assert.equal(invalid.code, 400);
 
     const res = responseMock();
-    const places = Array.from({ length: 65 }, (_, i) => ({ name: `Venue ${i}` }));
+    const places = Array.from({ length: 65 }, (_, i) => ({ id: `node/${i}`, name: `Venue ${i}` }));
     await askHandler({ method: 'POST', headers: { 'x-forwarded-for': 'test-valid-question' }, body: { question: 'падел', places } }, res);
     assert.equal(res.code, 200);
-    assert.deepEqual(res.body, { answer: 'Попробуй клуб рядом.' });
+    assert.deepEqual(res.body, { answer: 'Попробуй клуб рядом.', applyFilters: null, recommendedIds: [] });
     const context = sent.input;
     assert.match(context, /падел/);
     assert.equal((context.match(/"name":"Venue /g) || []).length, 60);
+
+    // Structured JSON agent response with applyFilters and recommendedIds
+    globalThis.fetch = async () => ({
+      ok: true, status: 200,
+      json: async () => ({
+        output_text: JSON.stringify({
+          answer: 'Рекомендую **Venue 1** и **Venue 2**.',
+          applyFilters: { sport: 'padel', area: 'Warszawa', water: null, sauna: true, jacuzzi: null },
+          recommendedIds: ['node/1', 'node/2', 'node/999']
+        })
+      })
+    });
+    const agentRes = responseMock();
+    await askHandler({ method: 'POST', headers: { 'x-forwarded-for': 'test-structured-agent' }, body: { question: 'падел с сауной', places } }, agentRes);
+    assert.equal(agentRes.code, 200);
+    assert.equal(agentRes.body.answer, 'Рекомендую **Venue 1** и **Venue 2**.');
+    assert.deepEqual(agentRes.body.applyFilters, { sport: 'padel', area: 'Warszawa', sauna: true });
+    assert.deepEqual(agentRes.body.recommendedIds, ['node/1', 'node/2']);
   } finally {
     globalThis.fetch = originalFetch;
     if (oldKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = oldKey;

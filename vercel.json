@@ -1,0 +1,23 @@
+{
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "functions": {
+    "api/places.js": {
+      "maxDuration": 60
+    },
+    "api/ask.js": {
+      "maxDuration": 60
+    }
+  },
+  "headers": [
+    {
+      "source": "/data/places.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=86400"
+        }
+      ]
+    }
+  ]
+}

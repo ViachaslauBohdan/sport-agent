@@ -1,0 +1,8 @@
+node_modules
+.env
+.env.*
+tests
+scripts
+server.mjs
+README.md
+.git

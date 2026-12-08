@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  AREA_BOXES, SPORT_NAMES, amenitiesFromTags, clampMapBounds, detectArea, distanceKm,
+  AREA_BOXES, CLUB_CHAINS, SPORT_NAMES, amenitiesFromTags, clampMapBounds, detectArea, detectClubChain, distanceKm,
   filterAndSortPlaces, googleMapsRouteUrl, makeAccuracyCircle, makeRadiusCircle, matchSportFromSearch, matchesPlace,
   parseSearch, placeFromElement, placesToGeoJSON, radiusBounds, sportsFromTags
 } from '../app-core.js';
@@ -131,4 +131,30 @@ test('googleMapsRouteUrl builds Google Maps directions with origin when user loc
   const urlWithLoc = googleMapsRouteUrl(venues[0], [52.2297, 21.0122]);
   assert.match(urlWithLoc, /origin=52\.229700%2C21\.012200/);
   assert.match(urlWithLoc, /destination=52\.23%2C21\.01/);
+});
+
+test('detects and filters sports club chains (Zdrofit, Calypso, Well Fitness, CityFit, OSiR, other clubs)', () => {
+  assert.equal(detectClubChain({ name: 'Zdrofit Mokotów', leisure: 'fitness_centre' }), 'zdrofit');
+  assert.equal(detectClubChain({ name: 'Calypso Klub Fitness', leisure: 'fitness_centre' }), 'calypso');
+  assert.equal(detectClubChain({ brand: 'Well Fitness', leisure: 'fitness_centre' }), 'well_fitness');
+  assert.equal(detectClubChain({ name: 'CityFit Rondo ONZ', leisure: 'fitness_centre' }), 'cityfit');
+  assert.equal(detectClubChain({ name: 'Pływalnia OSiR Żoliborz', leisure: 'swimming_pool' }), 'osir');
+  assert.equal(detectClubChain({ name: 'Local Gym Studio', leisure: 'fitness_centre' }), 'other_club');
+  assert.equal(detectClubChain({ leisure: 'pitch', sport: 'soccer' }), null);
+
+  const chainVenues = [
+    placeFromElement({ type: 'node', id: 10, lat: 52.23, lon: 21.01, tags: { name: 'Zdrofit Krucza', leisure: 'fitness_centre', sauna: 'yes' } }),
+    placeFromElement({ type: 'node', id: 11, lat: 52.22, lon: 21.02, tags: { name: 'Calypso Europlex', leisure: 'fitness_centre' } }),
+    placeFromElement({ type: 'node', id: 12, lat: 52.21, lon: 21.03, tags: { name: 'Boutique Pilates', leisure: 'fitness_centre' } })
+  ];
+  assert.deepEqual(chainVenues.filter(p => matchesPlace(p, { chain: 'zdrofit' })).map(p => p.id), ['node/10']);
+  assert.deepEqual(chainVenues.filter(p => matchesPlace(p, { chain: 'calypso' })).map(p => p.id), ['node/11']);
+  assert.deepEqual(chainVenues.filter(p => matchesPlace(p, { chain: 'other_club' })).map(p => p.id), ['node/12']);
+
+  // Russian/typo search "Здорофит с сауной" maps to Zdrofit chain + sauna
+  const parsed = parseSearch('Здорофит с сауной рядом');
+  assert.equal(parsed.chain, 'zdrofit');
+  assert.equal(parsed.sauna, true);
+  assert.equal(parsed.text, '');
+  assert.ok(Object.keys(CLUB_CHAINS).length >= 10);
 });

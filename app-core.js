@@ -19,6 +19,36 @@ export const SPORT_COLORS = {
   sauna: '#c0392b', climbing: '#6d4c41', multi: '#327850', sports_centre: '#327850', other: '#5f7a6a'
 };
 
+export const CLUB_CHAINS = {
+  zdrofit: { label: 'Zdrofit', pattern: /\bzdrofit\b|здрофит|здорофит/i },
+  calypso: { label: 'Calypso', pattern: /\bcalypso\b|калипсо/i },
+  well_fitness: { label: 'Well Fitness', pattern: /\bwell\s*fitness\b/i },
+  cityfit: { label: 'CityFit', pattern: /\bcity\s*fit\b|ситифит/i },
+  just_gym: { label: 'Just GYM', pattern: /\bjust\s*gym\b/i },
+  xtreme: { label: 'Xtreme Fitness', pattern: /\bxtreme\s*fitness\b/i },
+  energy: { label: 'Energy Fitness', pattern: /\benergy\s*fitness\b/i },
+  total_fitness: { label: 'Total Fitness', pattern: /\btotal\s*fitness\b/i },
+  osir: { label: 'OSiR / CRS', pattern: /\bg?osir\b|\bcrs\b|ośrodek sportu i rekreacji|osrodek sportu i rekreacji/i },
+  other_club: { label: 'Другие клубы' }
+};
+
+export function detectClubChain(tags = {}) {
+  const hay = `${tags.brand || ''} ${tags.operator || ''} ${tags.name || ''} ${tags['name:pl'] || ''} ${tags['name:en'] || ''}`;
+  for (const [key, meta] of Object.entries(CLUB_CHAINS)) {
+    if (meta.pattern && meta.pattern.test(hay)) return key;
+  }
+  const named = Boolean(tags.name || tags['name:en'] || tags['name:pl'] || tags.brand);
+  if (named && /fitness_centre|sports_centre|swimming_pool|water_park|sauna|sports_hall|stadium/.test(`${tags.leisure || ''} ${tags.amenity || ''}`)) {
+    return 'other_club';
+  }
+  return null;
+}
+
+export function matchChainFromSearch(search) {
+  const value = String(search || '');
+  return Object.keys(CLUB_CHAINS).find(key => CLUB_CHAINS[key].pattern?.test(value)) || null;
+}
+
 // [south, west, north, east]
 export const AREA_BOXES = {
   'Warszawa': [52.08, 20.85, 52.38, 21.28],
@@ -114,9 +144,11 @@ export function placeFromElement(element) {
   const name = tags.name || tags['name:en'] || tags['name:pl'] || tags.brand || fallbackName;
   const address = [tags['addr:street'], tags['addr:housenumber']].filter(Boolean).join(' ');
   const area = detectArea(lat, lon, tags);
-  const raw = normalizeText([name, ...sports.map(sport => SPORT_NAMES[sport]), ...amenities, tags.leisure, tags.sport, address, tags['addr:city'], tags['addr:suburb'], area, areaLabel(area)].filter(Boolean).join(' '));
+  const chain = detectClubChain(tags);
+  const chainLabel = chain && chain !== 'other_club' ? CLUB_CHAINS[chain]?.label : '';
+  const raw = normalizeText([name, tags.brand, chainLabel, ...sports.map(sport => SPORT_NAMES[sport]), ...amenities, tags.leisure, tags.sport, address, tags['addr:city'], tags['addr:suburb'], area, areaLabel(area)].filter(Boolean).join(' '));
   return {
-    id: `${element.type}/${element.id}`, lat, lon, name, named, tags, sport: sports, amenities,
+    id: `${element.type}/${element.id}`, lat, lon, name, named, chain, chainLabel, tags, sport: sports, amenities,
     address: address || tags['addr:suburb'] || tags['addr:city'] || '', area, raw,
     website: tags.website || tags['contact:website'] || '', phone: tags.phone || tags['contact:phone'] || '',
     hours: tags.opening_hours || ''
@@ -135,8 +167,10 @@ export function matchesPlace(place, filters = {}) {
   const lq = filters.liveQuery;
   const sport = (filters.sport && filters.sport !== 'all') ? filters.sport : lq?.sport;
   const area = (filters.area && filters.area !== 'all') ? filters.area : lq?.area;
+  const chain = (filters.chain && filters.chain !== 'all') ? filters.chain : lq?.chain;
   if (sport && sport !== 'all' && !place.sport.includes(sport)) return false;
   if (area && area !== 'all' && place.area !== area) return false;
+  if (chain && chain !== 'all' && place.chain !== chain) return false;
   if ((filters.water || lq?.water) && !place.amenities.includes('Вода / бассейн')) return false;
   if ((filters.sauna || lq?.sauna) && !place.amenities.includes('Сауна')) return false;
   if ((filters.jacuzzi || lq?.jacuzzi) && !place.amenities.includes('Джакузи')) return false;
@@ -170,10 +204,18 @@ export function matchSportFromSearch(search) {
  */
 export function parseSearch(search) {
   let rest = String(search || '');
-  const result = { sport: null, area: null, water: false, sauna: false, jacuzzi: false, text: '' };
+  const result = { sport: null, area: null, chain: null, water: false, sauna: false, jacuzzi: false, text: '' };
   if (/джакузи|jacuzzi|hot.?tub|гидромассаж/i.test(rest)) { result.jacuzzi = true; rest = rest.replace(/джакузи|jacuzzi|hot.?tub|гидромассаж\S*/gi, ' '); }
+  const chain = matchChainFromSearch(rest);
+  if (chain) { result.chain = chain; rest = rest.replace(new RegExp(CLUB_CHAINS[chain].pattern.source, 'gi'), ' '); }
   const sport = matchSportFromSearch(rest);
-  if (sport) { result.sport = sport; rest = rest.replace(new RegExp(SPORT_TERMS[sport].source, 'gi'), ' '); }
+  if (sport) {
+    // When a club chain is already matched (e.g. "Здорофит с сауной"), treat sauna/swimming as amenity checkboxes
+    if (chain && sport === 'sauna') result.sauna = true;
+    else if (chain && sport === 'swimming') result.water = true;
+    else result.sport = sport;
+    rest = rest.replace(new RegExp(SPORT_TERMS[sport].source, 'gi'), ' ');
+  }
   // A second sport-like word (e.g. "падел и сауна") becomes an amenity when possible.
   if (SPORT_TERMS.sauna.test(rest)) { result.sauna = true; rest = rest.replace(new RegExp(SPORT_TERMS.sauna.source, 'gi'), ' '); }
   if (SPORT_TERMS.swimming.test(rest)) { result.water = true; rest = rest.replace(new RegExp(SPORT_TERMS.swimming.source, 'gi'), ' '); }

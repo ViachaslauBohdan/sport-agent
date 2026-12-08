@@ -1,5 +1,5 @@
 import {
-  WARSAW, SPORT_NAMES as sportNames, SPORT_ICONS as sportIcons, AREA_BOXES as areaBoxes, areaLabel,
+  WARSAW, SPORT_NAMES as sportNames, SPORT_ICONS as sportIcons, CLUB_CHAINS as clubChains, AREA_BOXES as areaBoxes, areaLabel,
   placeFromElement, distanceKm, matchesPlace, filterAndSortPlaces, parseSearch, clampMapBounds, snapBox, boxContains,
   placesToGeoJSON, makeAccuracyCircle, makeRadiusCircle, radiusBounds, googleMapsRouteUrl
 } from './app-core.js';
@@ -23,7 +23,7 @@ registerPinImages(map);
 
 const state = {
   places: new Map(),
-  filters: { sport: 'all', area: 'all', water: false, sauna: false, jacuzzi: false, search: '' },
+  filters: { sport: 'all', area: 'all', chain: 'all', water: false, sauna: false, jacuzzi: false, search: '' },
   sort: 'distance',
   location: null,              // [lat, lon] of live geolocation, null when off
   radiusKm: 3,                 // active radius around live location in km
@@ -81,7 +81,9 @@ function renderList(all = filtered()) {
     : state.location
       ? `${list.length} в радиусе ${radiusText}`
       : `${list.length} в области карты · ${all.length} всего`;
-  $('resultsTitle').textContent = state.filters.sport === 'all' ? 'Места для спорта' : sportNames[state.filters.sport] || 'Места для спорта';
+  $('resultsTitle').textContent = state.filters.chain !== 'all'
+    ? (clubChains[state.filters.chain]?.label || 'Места для спорта')
+    : state.filters.sport === 'all' ? 'Места для спорта' : sportNames[state.filters.sport] || 'Места для спорта';
   const here = origin();
   const distBase = state.location || WARSAW;
   const key = `${list.slice(0, 150).map(p => p.id).join('|')}#${state.location ? `live:${state.location.map(n => n.toFixed(4)).join(',')}:${state.radiusKm}` : here.map(n => n.toFixed(2)).join(',')}#${total}`;
@@ -89,7 +91,7 @@ function renderList(all = filtered()) {
   state.listKey = key;
   if (!total) return;
   if (!list.length) {
-    const hasFilters = state.filters.sport !== 'all' || state.filters.area !== 'all' || state.filters.water || state.filters.sauna || state.filters.jacuzzi || state.filters.search;
+    const hasFilters = state.filters.sport !== 'all' || state.filters.area !== 'all' || state.filters.chain !== 'all' || state.filters.water || state.filters.sauna || state.filters.jacuzzi || state.filters.search;
     if (state.location) {
       $('placeList').innerHTML = `<div class="empty">В радиусе <b>${escapeHtml(radiusText)}</b> вокруг вас совпадений не нашлось. Увеличь радиус поиска ползунком выше или ослабь фильтры.${hasFilters ? '<br><br><button class="nearby" data-action="reset">Сбросить фильтры</button>' : ''} <button class="nearby" data-action="expand-radius">Радиус 10 км</button></div>`;
       return;
@@ -98,13 +100,14 @@ function renderList(all = filtered()) {
     return;
   }
   $('placeList').innerHTML = list.slice(0, 150).map(p => {
-    const tags = [...p.sport.filter(s => s !== 'other').map(s => sportNames[s]), ...p.amenities.filter(a => !(a === 'Сауна' && p.sport.includes('sauna')))].slice(0, 4);
+    const chainBadge = p.chainLabel ? [p.chainLabel] : [];
+    const tags = [...chainBadge, ...p.sport.filter(s => s !== 'other').map(s => sportNames[s]), ...p.amenities.filter(a => !(a === 'Сауна' && p.sport.includes('sauna')))].slice(0, 4);
     const meta = [p.address, areaLabel(p.area)].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
     const gmaps = googleMapsRouteUrl(p, state.location);
     return `<article class="place-card ${p.id === state.selected ? 'selected' : ''}" data-id="${escapeHtml(p.id)}" tabindex="0">
       <div class="place-icon">${iconFor(p)}</div>
       <div class="place-info"><div class="place-name">${escapeHtml(p.name)}</div><div class="place-meta">${escapeHtml(meta)}</div>
-      <div class="tag-row">${(tags.length ? tags : ['Место спорта']).map(x => `<span class="tag ${p.amenities.includes(x) ? 'green' : ''}">${escapeHtml(x)}</span>`).join('')}</div></div>
+      <div class="tag-row">${(tags.length ? tags : ['Место спорта']).map(x => `<span class="tag ${x === p.chainLabel ? 'brand' : p.amenities.includes(x) ? 'green' : ''}">${escapeHtml(x)}</span>`).join('')}</div></div>
       <div class="place-side"><div class="place-distance">${formatKm(distanceKm(p, distBase))}</div><a class="card-route" href="${escapeHtml(gmaps)}" target="_blank" rel="noreferrer" title="Построить маршрут в Google Maps">Маршрут ↗</a></div></article>`;
   }).join('') + (list.length > 150 ? `<div class="more-note">Показаны 150 ближайших из ${list.length}. Приблизь карту, чтобы увидеть остальные.</div>` : '');
 }
@@ -277,11 +280,19 @@ async function loadLiveArea({ manual = false } = {}) {
 
 function syncControls() {
   document.querySelectorAll('.chip').forEach(el => el.classList.toggle('active', el.dataset.sport === state.filters.sport));
+  document.querySelectorAll('.chain-chip').forEach(el => el.classList.toggle('active', el.dataset.chain === state.filters.chain));
   document.querySelectorAll('.area').forEach(el => el.classList.toggle('active', el.dataset.area === state.filters.area));
   $('waterFilter').checked = state.filters.water;
   $('saunaFilter').checked = state.filters.sauna;
   $('jacuzziFilter').checked = state.filters.jacuzzi;
   $('clearSearch').hidden = !$('searchInput').value;
+}
+
+function setChain(key) {
+  state.filters.chain = key;
+  syncControls();
+  render();
+  if (key !== 'all' && !state.location && !visibleList().length) fitToMatches();
 }
 
 function setSport(key) {
@@ -303,7 +314,7 @@ function setArea(area, { move = true } = {}) {
 }
 
 function resetFilters() {
-  state.filters = { sport: 'all', area: 'all', water: false, sauna: false, jacuzzi: false, search: '' };
+  state.filters = { sport: 'all', area: 'all', chain: 'all', water: false, sauna: false, jacuzzi: false, search: '' };
   $('searchInput').value = '';
   syncControls();
   render();
@@ -318,6 +329,7 @@ function fitToMatches() {
 }
 
 document.querySelectorAll('.chip').forEach(el => el.addEventListener('click', () => setSport(el.dataset.sport)));
+document.querySelectorAll('.chain-chip').forEach(el => el.addEventListener('click', () => setChain(el.dataset.chain)));
 document.querySelectorAll('.area').forEach(el => el.addEventListener('click', () => setArea(el.dataset.area)));
 [['waterFilter', 'water'], ['saunaFilter', 'sauna'], ['jacuzziFilter', 'jacuzzi']].forEach(([id, key]) => $(id).addEventListener('change', () => {
   state.filters[key] = $(id).checked;
@@ -332,6 +344,7 @@ function applyParsedSearch(raw, { commitChips = false, fly = false } = {}) {
   if (commitChips) {
     if (parsed.sport) state.filters.sport = parsed.sport;
     if (parsed.area) state.filters.area = parsed.area;
+    if (parsed.chain) state.filters.chain = parsed.chain;
     if (parsed.water) state.filters.water = true;
     if (parsed.sauna) state.filters.sauna = true;
     if (parsed.jacuzzi) state.filters.jacuzzi = true;
@@ -340,7 +353,7 @@ function applyParsedSearch(raw, { commitChips = false, fly = false } = {}) {
     render();
     if (fly) {
       if (parsed.area) setArea(parsed.area);
-      else if (!visibleList().length) fitToMatches();
+      else if (!state.location && !visibleList().length) fitToMatches();
     }
     return;
   }
@@ -603,6 +616,7 @@ function buildAgentCandidatePlaces(question) {
   const strictIntent = { ...radiusFilter };
   if (parsed.sport) strictIntent.sport = parsed.sport;
   if (parsed.area) strictIntent.area = parsed.area;
+  if (parsed.chain) strictIntent.chain = parsed.chain;
   if (parsed.water) strictIntent.water = true;
   if (parsed.sauna) strictIntent.sauna = true;
   if (parsed.jacuzzi) strictIntent.jacuzzi = true;
@@ -625,6 +639,7 @@ function buildAgentCandidatePlaces(question) {
   return [...candidates.values()].slice(0, 60).map(p => ({
     id: p.id,
     name: p.name,
+    chain: p.chainLabel || undefined,
     sports: p.sport.filter(s => s !== 'other').map(s => sportNames[s]),
     amenities: p.amenities,
     address: [p.address, areaLabel(p.area)].filter(Boolean).join(', '),
@@ -645,6 +660,10 @@ function applyAgentFilters(af) {
   if (af.area) {
     state.filters.area = af.area;
     if (af.area !== 'all') applied.push(areaLabel(af.area));
+  }
+  if (af.chain && (af.chain === 'all' || clubChains[af.chain])) {
+    state.filters.chain = af.chain;
+    if (af.chain !== 'all') applied.push(clubChains[af.chain].label);
   }
   if (typeof af.water === 'boolean') { state.filters.water = af.water; if (af.water) applied.push('Бассейн'); }
   if (typeof af.sauna === 'boolean') { state.filters.sauna = af.sauna; if (af.sauna) applied.push('Сауна'); }

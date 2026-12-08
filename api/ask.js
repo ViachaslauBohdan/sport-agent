@@ -12,6 +12,7 @@ function limited(ip) {
 
 const VALID_SPORTS = ['all', 'padel', 'squash', 'tennis', 'table_tennis', 'football', 'basketball', 'volleyball', 'badminton', 'climbing', 'swimming', 'fitness', 'sauna'];
 const VALID_AREAS = ['all', 'Warszawa', 'Pruszków', 'Piastów', 'Piaseczno'];
+const VALID_CHAINS = ['all', 'zdrofit', 'calypso', 'well_fitness', 'cityfit', 'just_gym', 'xtreme', 'energy', 'total_fitness', 'osir', 'other_club'];
 
 const AGENT_SCHEMA = {
   type: 'json_schema',
@@ -32,10 +33,11 @@ const AGENT_SCHEMA = {
           {
             type: 'object',
             additionalProperties: false,
-            required: ['sport', 'area', 'water', 'sauna', 'jacuzzi'],
+            required: ['sport', 'area', 'chain', 'water', 'sauna', 'jacuzzi'],
             properties: {
               sport: { type: ['string', 'null'], enum: [...VALID_SPORTS, null] },
               area: { type: ['string', 'null'], enum: [...VALID_AREAS, null] },
+              chain: { type: ['string', 'null'], enum: [...VALID_CHAINS, null] },
               water: { type: ['boolean', 'null'] },
               sauna: { type: ['boolean', 'null'] },
               jacuzzi: { type: ['boolean', 'null'] }
@@ -73,6 +75,7 @@ function sanitizeAgentReply(parsed, allowedIds) {
     const clean = {};
     if (VALID_SPORTS.includes(raw.sport)) clean.sport = raw.sport;
     if (VALID_AREAS.includes(raw.area)) clean.area = raw.area;
+    if (VALID_CHAINS.includes(raw.chain)) clean.chain = raw.chain;
     if (typeof raw.water === 'boolean') clean.water = raw.water;
     if (typeof raw.sauna === 'boolean') clean.sauna = raw.sauna;
     if (typeof raw.jacuzzi === 'boolean') clean.jacuzzi = raw.jacuzzi;
@@ -95,6 +98,7 @@ export default async function handler(req, res) {
       ? places.slice(0, 60).map(p => ({
           id: p.id,
           name: p.name,
+          chain: p.chain || undefined,
           sports: p.sports,
           amenities: p.amenities,
           address: p.address,

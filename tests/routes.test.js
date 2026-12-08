@@ -96,7 +96,7 @@ test('AI route validates question, caps context and returns the model response',
       json: async () => ({
         output_text: JSON.stringify({
           answer: 'Рекомендую **Venue 1** и **Venue 2**.',
-          applyFilters: { sport: 'padel', area: 'Warszawa', water: null, sauna: true, jacuzzi: null },
+          applyFilters: { sport: 'padel', area: 'Warszawa', chain: null, water: null, sauna: true, jacuzzi: null },
           recommendedIds: ['node/1', 'node/2', 'node/999']
         })
       })

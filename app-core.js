@@ -10,9 +10,16 @@ export const SPORT_NAMES = {
 export const SPORT_ICONS = {
   padel: '🎾', squash: '🏸', tennis: '🎾', table_tennis: '🏓', football: '⚽',
   basketball: '🏀', volleyball: '🏐', badminton: '🏸', swimming: '🏊', fitness: '🏋️',
-  sauna: '♨', climbing: '🧗', multi: '✦', sports_centre: '🏟️', other: '🏃'
+  sauna: '♨️', climbing: '🧗', multi: '🏅', sports_centre: '🏟️', other: '🏃'
 };
 
+export const SPORT_COLORS = {
+  padel: '#1f8a5b', squash: '#7a4fc9', tennis: '#c2a100', table_tennis: '#d9534f', football: '#2e7d32',
+  basketball: '#e67e22', volleyball: '#1e88e5', badminton: '#8e44ad', swimming: '#0288d1', fitness: '#37474f',
+  sauna: '#c0392b', climbing: '#6d4c41', multi: '#327850', sports_centre: '#327850', other: '#5f7a6a'
+};
+
+// [south, west, north, east]
 export const AREA_BOXES = {
   'Warszawa': [52.08, 20.85, 52.38, 21.28],
   'Pruszków': [52.155, 20.75, 52.19, 20.84],
@@ -20,21 +27,36 @@ export const AREA_BOXES = {
   'Piaseczno': [52.05, 20.98, 52.11, 21.08]
 };
 
-const SPORT_TAGS = {
-  padel: ['padel'], squash: ['squash'], tennis: ['tennis'], table_tennis: ['table_tennis', 'table tennis', 'ping_pong'],
-  football: ['football', 'soccer', 'futsal'], basketball: ['basketball'], volleyball: ['volleyball'],
-  badminton: ['badminton'], swimming: ['swimming'], fitness: ['fitness', 'gym'], sauna: ['sauna'],
-  climbing: ['climbing', 'boulder']
+const AREA_TERMS = {
+  'Pruszków': /pruszk|прушк/i, 'Piastów': /piast|пяст/i, 'Piaseczno': /piaseczn|пясечн/i, 'Warszawa': /warsz|warsaw|варшав/i
 };
 
-export const SPORT_TERMS = {
-  padel: /padel|падел/i, squash: /squash|сквош/i, table_tennis: /table[ _-]?tennis|ping[ _-]?pong|настольн\w*\s+теннис|настольный\s+теннис/i,
-  tennis: /(^|[;\s])tennis($|[;\s])/i, football: /football|soccer|futsal/i,
-  basketball: /basketball|баскетбол/i, volleyball: /volleyball|волейбол/i, badminton: /badminton|бадминтон/i,
-  swimming: /swimming|pool|бассейн/i, fitness: /fitness|gym|training|фитнес/i, sauna: /sauna|steam.?bath|саун/i,
-  climbing: /climbing|boulder|скалолаз/i, football: /football|soccer|futsal|футбол/i,
-  tennis: /(^|[;\s])tennis($|[;\s])|теннис/i
+const SPORT_TAGS = {
+  padel: ['padel'], squash: ['squash'], tennis: ['tennis'], table_tennis: ['table_tennis', 'table tennis', 'ping_pong'],
+  football: ['football', 'soccer', 'futsal'], basketball: ['basketball'], volleyball: ['volleyball', 'beachvolleyball'],
+  badminton: ['badminton'], swimming: ['swimming'], fitness: ['fitness', 'gym', 'crossfit'], sauna: ['sauna'],
+  climbing: ['climbing', 'boulder', 'bouldering'], multi: ['multi']
 };
+
+// Order matters: more specific terms first ("настольный теннис" before "теннис").
+export const SPORT_TERMS = {
+  table_tennis: /table[ _-]?tennis|ping[ _-]?pong|настольн\S*(\s+теннис\S*)?|пинг[ -]?понг/i,
+  padel: /padel|падел\S*/i,
+  squash: /squash|сквош\S*/i,
+  tennis: /\btennis\b|теннис\S*|корт\S*/i,
+  football: /football|soccer|futsal|футбол\S*|футзал\S*/i,
+  basketball: /basketball|баскетбол\S*/i,
+  volleyball: /volleyball|волейбол\S*/i,
+  badminton: /badminton|бадминтон\S*/i,
+  swimming: /swimming|\bpool\b|бассейн\S*|плаван\S*/i,
+  fitness: /fitness|\bgym\b|фитнес\S*|тренажер\S*|тренажёр\S*|качалк\S*/i,
+  sauna: /sauna|саун\S*|бан[яиюе]\b/i,
+  climbing: /climbing|boulder\S*|скалолаз\S*|скалодром\S*|боулдер\S*/i
+};
+
+const STOP_WORDS = new Set(['рядом', 'около', 'возле', 'хочу', 'найди', 'найти', 'где', 'в', 'на', 'и', 'с', 'со', 'для', 'по', 'у', 'мне', 'поиграть', 'играть', 'сходить', 'есть', 'что-нибудь', 'места', 'место', 'near', 'me', 'in', 'the', 'a', 'and', 'with']);
+
+export const normalizeText = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/ё/g, 'е');
 
 export function sportsFromTags(tags = {}) {
   const values = [tags.sport, tags.sports, tags['sport:primary']]
@@ -42,23 +64,31 @@ export function sportsFromTags(tags = {}) {
   const found = Object.entries(SPORT_TAGS)
     .filter(([, aliases]) => values.some(value => aliases.includes(value)))
     .map(([key]) => key);
-  if (tags.leisure === 'swimming_pool' || tags.amenity === 'swimming_pool') found.push('swimming');
-  if (tags.amenity === 'sauna' || tags.sauna === 'yes') found.push('sauna');
-  if (/sports_centre|stadium|fitness_centre/.test(`${tags.leisure || ''} ${tags.amenity || ''}`)) found.push('sports_centre');
-  return [...new Set(found.length ? found : ['other'])];
+  const name = normalizeText(tags.name);
+  if (/padel/.test(name)) found.push('padel');
+  if (/squash/.test(name)) found.push('squash');
+  if (tags.leisure === 'swimming_pool' || tags.amenity === 'swimming_pool' || tags.leisure === 'water_park') found.push('swimming');
+  if (tags.amenity === 'sauna' || tags.leisure === 'sauna' || tags.sauna === 'yes' || tags.amenity === 'public_bath') found.push('sauna');
+  if (tags.leisure === 'fitness_centre' || tags.amenity === 'fitness_centre') found.push('fitness');
+  if (/sports_centre|stadium|sports_hall/.test(`${tags.leisure || ''} ${tags.amenity || ''} ${tags.building || ''}`)) found.push('sports_centre');
+  const unique = [...new Set(found)];
+  // "multi" alone is vague; keep it only when nothing more specific is known.
+  const specific = unique.filter(s => s !== 'multi');
+  return specific.length ? specific : (unique.length ? unique : ['other']);
 }
 
 export function amenitiesFromTags(tags = {}) {
-  const serialized = JSON.stringify(tags).toLowerCase();
   const amenities = [];
-  if (tags.leisure === 'swimming_pool' || tags.amenity === 'swimming_pool' || tags.swimming_pool === 'yes' || tags.water === 'yes' || /swimming_pool/.test(serialized)) amenities.push('Вода / бассейн');
-  if (tags.sauna === 'yes' || tags.amenity === 'sauna' || /sauna/.test(serialized)) amenities.push('Сауна');
-  if (tags.jacuzzi === 'yes' || tags.hot_tub === 'yes' || /jacuzzi|hot_tub/.test(serialized)) amenities.push('Джакузи');
+  const yes = v => v && v !== 'no';
+  const name = normalizeText(tags.name);
+  if (tags.leisure === 'swimming_pool' || tags.amenity === 'swimming_pool' || tags.leisure === 'water_park' || yes(tags.swimming_pool) || yes(tags.water) || /(^|;)swimming(;|$)/.test(tags.sport || '') || /aquapark|aquaspa|plywalnia|wodny park/.test(name)) amenities.push('Вода / бассейн');
+  if (yes(tags.sauna) || tags.amenity === 'sauna' || tags.leisure === 'sauna' || tags.amenity === 'public_bath' || /(^|;)sauna(;|$)/.test(tags.sport || '') || /\bsaun|\btermy\b|aquaspa/.test(name)) amenities.push('Сауна');
+  if (yes(tags.jacuzzi) || yes(tags.hot_tub) || yes(tags.whirlpool) || yes(tags.spa) || /jacuzzi|aquapark|aquaspa|wodny park|\btermy\b|\bspa\b/.test(name) || (tags.leisure === 'water_park' && !/odkryta|letnie|plac zabaw|tor przeszkod/.test(name))) amenities.push('Джакузи');
   return amenities;
 }
 
 export function detectArea(lat, lon, tags = {}) {
-  const locality = `${tags['addr:city'] || ''} ${tags['addr:suburb'] || ''} ${tags['addr:town'] || ''}`.toLowerCase();
+  const locality = normalizeText(`${tags['addr:city'] || ''} ${tags['addr:suburb'] || ''} ${tags['addr:town'] || ''}`);
   if (/piaseczno/.test(locality)) return 'Piaseczno';
   if (/pruszk/.test(locality)) return 'Pruszków';
   if (/piast/.test(locality)) return 'Piastów';
@@ -69,18 +99,28 @@ export function detectArea(lat, lon, tags = {}) {
   return 'Окрестности Варшавы';
 }
 
+const AREA_LABELS = { 'Warszawa': 'Варшава', 'Pruszków': 'Прушкув', 'Piastów': 'Пястув', 'Piaseczno': 'Пясечно' };
+export const areaLabel = area => AREA_LABELS[area] || area;
+
 export function placeFromElement(element) {
   const tags = element?.tags || {};
   const lat = element?.lat ?? element?.center?.lat;
   const lon = element?.lon ?? element?.center?.lon;
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  const name = tags.name || tags['name:en'] || tags['name:pl'] || tags.brand || 'Спортивная площадка без названия';
   const sports = sportsFromTags(tags);
   const amenities = amenitiesFromTags(tags);
+  const fallbackName = sports[0] && sports[0] !== 'other' ? `${SPORT_NAMES[sports[0]]} · площадка` : 'Спортивная площадка';
+  const named = Boolean(tags.name || tags['name:en'] || tags['name:pl'] || tags.brand);
+  const name = tags.name || tags['name:en'] || tags['name:pl'] || tags.brand || fallbackName;
   const address = [tags['addr:street'], tags['addr:housenumber']].filter(Boolean).join(' ');
   const area = detectArea(lat, lon, tags);
-  const raw = [name, ...sports.map(sport => SPORT_NAMES[sport]), ...amenities, tags.leisure, tags.sport].filter(Boolean).join(' ').toLowerCase();
-  return { id: `${element.type}/${element.id}`, lat, lon, name, tags, sport: sports, amenities, address: address || tags['addr:suburb'] || tags['addr:city'] || '', area, raw };
+  const raw = normalizeText([name, ...sports.map(sport => SPORT_NAMES[sport]), ...amenities, tags.leisure, tags.sport, address, tags['addr:city'], tags['addr:suburb'], area, areaLabel(area)].filter(Boolean).join(' '));
+  return {
+    id: `${element.type}/${element.id}`, lat, lon, name, named, tags, sport: sports, amenities,
+    address: address || tags['addr:suburb'] || tags['addr:city'] || '', area, raw,
+    website: tags.website || tags['contact:website'] || '', phone: tags.phone || tags['contact:phone'] || '',
+    hours: tags.opening_hours || ''
+  };
 }
 
 export function distanceKm(place, location = WARSAW) {
@@ -92,23 +132,53 @@ export function distanceKm(place, location = WARSAW) {
 }
 
 export function matchesPlace(place, filters = {}) {
-  if (filters.sport && filters.sport !== 'all' && !place.sport.includes(filters.sport)) return false;
-  if (filters.area && filters.area !== 'all' && place.area !== filters.area) return false;
-  if (filters.water && !place.amenities.includes('Вода / бассейн')) return false;
-  if (filters.sauna && !place.amenities.includes('Сауна')) return false;
-  if (filters.jacuzzi && !place.amenities.includes('Джакузи')) return false;
-  const words = String(filters.search || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const lq = filters.liveQuery;
+  const sport = (filters.sport && filters.sport !== 'all') ? filters.sport : lq?.sport;
+  const area = (filters.area && filters.area !== 'all') ? filters.area : lq?.area;
+  if (sport && sport !== 'all' && !place.sport.includes(sport)) return false;
+  if (area && area !== 'all' && place.area !== area) return false;
+  if ((filters.water || lq?.water) && !place.amenities.includes('Вода / бассейн')) return false;
+  if ((filters.sauna || lq?.sauna) && !place.amenities.includes('Сауна')) return false;
+  if ((filters.jacuzzi || lq?.jacuzzi) && !place.amenities.includes('Джакузи')) return false;
+  if (filters.named && !place.named) return false;
+  if (filters.bounds && !inBounds(place, filters.bounds)) return false;
+  const words = normalizeText(filters.search).trim().split(/\s+/).filter(Boolean);
   return words.every(word => place.raw.includes(word));
 }
 
-export function filterAndSortPlaces(places, filters = {}, location = WARSAW) {
-  return places.filter(place => matchesPlace(place, filters)).sort((a, b) => distanceKm(a, location) - distanceKm(b, location));
+export function inBounds(place, [south, west, north, east]) {
+  return place.lat >= south && place.lat <= north && place.lon >= west && place.lon <= east;
+}
+
+export function filterAndSortPlaces(places, filters = {}, location = WARSAW, sort = 'distance') {
+  const list = places.filter(place => matchesPlace(place, filters));
+  if (sort === 'name') return list.sort((a, b) => (b.named - a.named) || a.name.localeCompare(b.name, 'pl'));
+  return list.sort((a, b) => distanceKm(a, location) - distanceKm(b, location));
 }
 
 export function matchSportFromSearch(search) {
-  const value = String(search || '').toLowerCase();
-  const priority = ['table_tennis', ...Object.keys(SPORT_TERMS).filter(key => key !== 'table_tennis')];
-  return priority.find(key => SPORT_TERMS[key].test(value)) || null;
+  const value = String(search || '');
+  return Object.keys(SPORT_TERMS).find(key => SPORT_TERMS[key].test(value)) || null;
+}
+
+/**
+ * Turns free text like "падел с сауной в Пясечно" into structured filters:
+ * the recognised sport, district and amenities become filters, the rest stays a text search.
+ */
+export function parseSearch(search) {
+  let rest = String(search || '');
+  const result = { sport: null, area: null, water: false, sauna: false, jacuzzi: false, text: '' };
+  if (/джакузи|jacuzzi|hot.?tub|гидромассаж/i.test(rest)) { result.jacuzzi = true; rest = rest.replace(/джакузи|jacuzzi|hot.?tub|гидромассаж\S*/gi, ' '); }
+  const sport = matchSportFromSearch(rest);
+  if (sport) { result.sport = sport; rest = rest.replace(new RegExp(SPORT_TERMS[sport].source, 'gi'), ' '); }
+  // A second sport-like word (e.g. "падел и сауна") becomes an amenity when possible.
+  if (SPORT_TERMS.sauna.test(rest)) { result.sauna = true; rest = rest.replace(new RegExp(SPORT_TERMS.sauna.source, 'gi'), ' '); }
+  if (SPORT_TERMS.swimming.test(rest)) { result.water = true; rest = rest.replace(new RegExp(SPORT_TERMS.swimming.source, 'gi'), ' '); }
+  for (const [area, term] of Object.entries(AREA_TERMS)) {
+    if (term.test(rest)) { result.area = area; rest = rest.replace(new RegExp(`\\S*(${term.source})\\S*`, 'gi'), ' '); break; }
+  }
+  result.text = rest.split(/[\s,.!?]+/).filter(word => word && !STOP_WORDS.has(word.toLowerCase())).join(' ');
+  return result;
 }
 
 export function clampMapBounds(bounds, limits = { south: 52.02, west: 20.62, north: 52.48, east: 21.38, halfLat: 0.105, halfLon: 0.145 }) {
@@ -120,6 +190,26 @@ export function clampMapBounds(bounds, limits = { south: 52.02, west: 20.62, nor
   south = +(centerLat - halfLat).toFixed(5); north = +(centerLat + halfLat).toFixed(5);
   west = +(centerLon - halfLon).toFixed(5); east = +(centerLon + halfLon).toFixed(5);
   return [south, west, north, east];
+}
+
+/** Snaps a box outward to a coarse grid so small pans reuse the same request (and server cache). */
+export function snapBox([south, west, north, east], step = 0.02) {
+  const down = v => +(Math.floor(v / step) * step).toFixed(5), up = v => +(Math.ceil(v / step) * step).toFixed(5);
+  return [down(south), down(west), up(north), up(east)];
+}
+
+export function boxContains(outer, inner) {
+  return outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
+}
+
+export function placesToGeoJSON(places, selectedId = null) {
+  return {
+    type: 'FeatureCollection',
+    features: places.map(p => {
+      const icon = p.sport.find(s => s !== 'other' && s !== 'sports_centre') || p.sport[0] || 'other';
+      return { type: 'Feature', id: p.id, geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { id: p.id, icon, name: p.name, named: p.named ? 1 : 0, selected: p.id === selectedId ? 1 : 0 } };
+    })
+  };
 }
 
 export function makeAccuracyCircle(lat, lon, radiusMeters) {

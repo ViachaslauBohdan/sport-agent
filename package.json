@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
+    "snapshot": "node scripts/build-snapshot.mjs",
     "test": "node --test"
   },
   "engines": { "node": ">=20.12" }

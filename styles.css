@@ -3,8 +3,10 @@
 @media(max-width:900px){.topbar{padding:0 22px;gap:20px}.shell{padding:28px 22px 15px}.workspace{grid-template-columns:340px 1fr}.extra-filters{gap:12px}}@media(max-width:680px){.topbar{height:57px;padding:0 16px;gap:0}.location-pill{display:none}.top-actions{font-size:0}.top-actions .icon-button{font-size:17px}.shell{padding:23px 14px 14px}.intro{display:block}.intro h1{font-size:34px}.intro-badge{padding:8px;margin:13px 0 0;width:max-content;max-width:100%}.intro-badge small{max-width:155px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.intro-copy{font-size:11px;max-width:300px;line-height:1.5}.search-row{gap:7px}.searchbox{height:45px;padding-left:10px}.searchbox input{font-size:10px}.search-submit{font-size:10px;padding:9px 10px}.search-submit span{padding-left:7px}.ai-toggle{padding:0 10px;font-size:0}.ai-toggle .sparkle{font-size:18px;margin:0}.filter-wrap{padding:11px 10px}.chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:3px;scrollbar-width:none}.chip{flex:none;padding:7px 9px}.extra-filters{gap:10px;overflow:auto;white-space:nowrap;scrollbar-width:none}.check{font-size:9px;flex:none}.divider{flex:none}.nearby{flex:none;font-size:9px}.workspace{height:auto;display:flex;flex-direction:column;overflow:visible;border:0;background:transparent;box-shadow:none;gap:10px}.map-frame{order:0;height:300px;border:1px solid var(--line);border-radius:14px;overflow:hidden}.results-panel{order:1;border:1px solid var(--line);border-radius:14px;min-height:290px;max-height:430px;overflow:hidden}.place-list{min-height:100px}.results-head{padding:14px 13px 11px}.area-tabs{padding:0 11px 9px}.place-card{padding:11px 12px;grid-template-columns:43px 1fr 30px}.place-icon{width:43px;height:43px}.map-note{border-radius:0 0 14px 14px}footer{font-size:8px}.settings-card{padding:23px}.intro-badge{gap:7px}.intro-badge b{font-size:11px}}
 
 /* Dominant, switchable vector map and map-first interaction */
-.workspace{height:640px;grid-template-columns:330px minmax(0,1fr)}
-.map-frame{background:#e8eee8}
+.workspace{height:640px;grid-template-columns:340px minmax(0,1fr)}
+.results-panel{min-height:0;overflow:hidden}
+.place-list{min-height:0}
+.map-frame{min-height:0;overflow:hidden;background:#e8eee8}
 #map{background:#e8eee8}
 .map-tools{display:flex;align-items:flex-start;gap:7px;pointer-events:auto}
 .style-picker{position:relative}
@@ -26,9 +28,27 @@
 .maplibregl-ctrl-group{overflow:hidden;border:1px solid #e5eae5!important;border-radius:10px!important;box-shadow:0 3px 12px #16342116!important}
 .maplibregl-ctrl-group button{width:31px;height:31px}
 .maplibregl-ctrl-attrib{font:8px 'DM Sans',sans-serif!important;color:#6d786f!important;background:#ffffffd9!important;border-radius:6px 0 0 0!important}
-.maplibregl-popup-content{font:11px/1.5 'DM Sans',sans-serif;padding:12px 14px;border-radius:11px;box-shadow:0 5px 25px #14261d1b}
+.maplibregl-popup-content{font:11.5px/1.55 'DM Sans',sans-serif;padding:13px 15px;border-radius:13px;box-shadow:0 10px 30px #14261d24;border:1px solid #e7ebe5}
 .maplibregl-popup-content b{font:700 12px Manrope,sans-serif}
-.maplibregl-popup-close-button{font-size:17px;color:#77847a}
+.maplibregl-popup-close-button{font-size:18px;color:#77847a;right:6px;top:4px}
+.popup-title{font:700 13px/1.3 Manrope,sans-serif;color:#17231e;padding-right:18px;margin-bottom:3px}
+.popup-sports{font-size:10.5px;font-weight:600;color:#2d7654;margin-bottom:5px}
+.popup-meta{font-size:10px;color:#6e7b72;margin-bottom:3px}
+.popup-tags{display:flex;flex-wrap:wrap;gap:4px;margin:7px 0 6px}
+.popup-tags span{background:#eaf4ea;color:#2b704c;border-radius:5px;padding:2px 6px;font-size:9px;font-weight:600}
+.popup-links{display:flex;flex-wrap:wrap;gap:10px;border-top:1px solid #eef1ec;margin-top:8px;padding-top:7px;font-size:10px;font-weight:600}
+.popup-links a{color:#2d7654;text-decoration:none}
+.popup-links a:hover{text-decoration:underline}
+.clear-search{border:0;background:none;color:#8c9890;font-size:19px;line-height:1;padding:0 9px}
+.clear-search:hover{color:#17231e}
+.place-card{grid-template-columns:49px 1fr auto}
+.place-card.hovered{background:#f3f8f2}
+.place-card.selected{background:#eef6ee;box-shadow:inset 3px 0 0 #2d7654}
+.more-note{padding:12px 16px;text-align:center;font-size:9.5px;color:#7d8880;background:#fafbf9}
+.map-refresh{display:inline-flex;align-items:center;gap:6px;font-weight:600;transition:background .15s,color .15s}
+.map-refresh:hover{background:#f5faf5;color:#2d7654}
+.map-refresh.loading .key-dot{animation:spin .9s linear infinite;border-radius:2px}
+.maplibregl-ctrl-attrib{font-size:10px!important;background:rgba(255,255,255,.86)!important}
 .sport-marker{appearance:none;position:relative;width:38px;height:43px;padding:0;border:0;background:transparent;cursor:pointer;filter:drop-shadow(0 3px 5px #1634213d);transition:transform .16s}
 .sport-marker:before{content:'';position:absolute;left:6px;top:1px;width:26px;height:26px;border:2px solid white;border-radius:50% 50% 50% 8px;transform:rotate(-45deg);background:#327850}
 .sport-marker span{position:absolute;left:0;top:3px;width:38px;height:25px;display:grid;place-items:center;color:#fff;font-size:13px}

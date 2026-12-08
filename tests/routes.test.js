@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import placesHandler from '../api/places.js';
 import askHandler from '../api/ask.js';
+import { clearPlacesCache } from '../lib/overpass.js';
 
 function responseMock() {
   return {
@@ -19,30 +20,35 @@ test('places API validates map bounds before querying external map data', async 
   assert.match(res.body.error, /outside the Warsaw area/);
 });
 
-test('places API sends the visible map tile bounds to OSM and returns cached results', async () => {
+test('places API queries Overpass mirrors, compacts elements and returns cached headers', async () => {
+  clearPlacesCache();
   const originalFetch = globalThis.fetch;
-  let request;
+  const requests = [];
   globalThis.fetch = async (url, options) => {
-    request = { url, options };
-    return { ok: true, status: 200, text: async () => JSON.stringify({ elements: [{ id: 7 }] }) };
+    requests.push({ url, options });
+    return {
+      ok: true, status: 200,
+      text: async () => JSON.stringify({ elements: [{ type: 'node', id: 7, lat: 52.23, lon: 21.01, tags: { name: 'Club', sport: 'padel', 'tiger:cfcc': 'drop' } }] })
+    };
   };
   try {
     const res = responseMock();
     await placesHandler({ url: '/api/places?bbox=52.20,20.95,52.26,21.08' }, res);
     assert.equal(res.code, 200);
-    assert.deepEqual(res.body.elements, [{ id: 7 }]);
-    assert.match(request.url, /ovp\.dresel\.systems/);
-    assert.match(decodeURIComponent(request.options.body), /52\.20000,20\.95000,52\.26000,21\.08000/);
+    assert.deepEqual(res.body.elements, [{ type: 'node', id: 7, lat: 52.23, lon: 21.01, tags: { name: 'Club', sport: 'padel' } }]);
+    assert.ok(requests.length >= 1);
+    assert.match(decodeURIComponent(requests[0].options.body), /52\.20000,20\.95000,52\.26000,21\.08000/);
     assert.match(res.headers['Cache-Control'], /s-maxage=300/);
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test('places API reports Overpass remarks as an upstream error', async () => {
+test('places API falls back across broken Overpass mirrors and reports failure when all fail', async () => {
+  clearPlacesCache();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ remark: 'query timed out' }) });
   try {
     const res = responseMock();
-    await placesHandler({ url: '/api/places?bbox=52.20,20.95,52.26,21.08' }, res);
+    await placesHandler({ url: '/api/places?bbox=52.21,20.96,52.25,21.07' }, res);
     assert.equal(res.code, 502);
     assert.match(res.body.error, /query timed out/);
   } finally { globalThis.fetch = originalFetch; }

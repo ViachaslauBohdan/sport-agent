@@ -26,7 +26,7 @@
     </section>
 
     <section class="search-row">
-      <div class="searchbox"><span class="search-icon">⌕</span><input id="searchInput" placeholder="Падел, бассейн, сауна рядом…" autocomplete="off" /><button id="searchButton" class="search-submit">Найти <span>→</span></button></div>
+      <div class="searchbox"><span class="search-icon">⌕</span><input id="searchInput" placeholder="Падел, бассейн, сауна рядом…" autocomplete="off" /><button id="clearSearch" class="clear-search" type="button" hidden aria-label="Очистить поиск">×</button><button id="searchButton" class="search-submit">Найти <span>→</span></button></div>
       <button class="ai-toggle" id="aiOpen"><span class="sparkle">✳</span> Спросить AI</button>
     </section>
 
@@ -39,21 +39,25 @@
         <button class="chip" data-sport="tennis"><span>🎾</span> Теннис</button>
         <button class="chip" data-sport="table_tennis"><span>🏓</span> Настольный</button>
         <button class="chip" data-sport="football"><span>⚽</span> Футбол</button>
+        <button class="chip" data-sport="basketball"><span>🏀</span> Баскетбол</button>
+        <button class="chip" data-sport="volleyball"><span>🏐</span> Волейбол</button>
+        <button class="chip" data-sport="badminton"><span>🏸</span> Бадминтон</button>
+        <button class="chip" data-sport="climbing"><span>🧗</span> Скалодром</button>
         <button class="chip" data-sport="swimming"><span>🏊</span> Бассейн</button>
         <button class="chip" data-sport="fitness"><span>🏋️</span> Фитнес</button>
-        <button class="chip" data-sport="sauna"><span>♨</span> Сауна</button>
+        <button class="chip" data-sport="sauna"><span>♨️</span> Сауна</button>
       </div>
       <div class="extra-filters"><label class="check"><input type="checkbox" id="waterFilter" /><span class="box"></span> Вода / бассейн</label><label class="check"><input type="checkbox" id="saunaFilter" /><span class="box"></span> Сауна</label><label class="check"><input type="checkbox" id="jacuzziFilter" /><span class="box"></span> Джакузи</label><div class="divider"></div><button id="nearMe" class="nearby">◎ Рядом со мной</button></div>
     </section>
 
     <section class="workspace">
       <aside class="results-panel">
-        <div class="results-head"><div><div class="count-line"><span id="resultCount">Загружаем…</span><span class="fresh">● LIVE</span></div><h2 id="resultsTitle">Места для спорта</h2></div><button class="sort-button">Рядом сначала⌄</button></div>
+        <div class="results-head"><div><div class="count-line"><span id="resultCount">Загружаем…</span><span class="fresh">● LIVE</span></div><h2 id="resultsTitle">Места для спорта</h2></div><button id="sortButton" class="sort-button" type="button">Рядом сначала ⇅</button></div>
         <div class="area-tabs"><button class="area active" data-area="all">Все районы</button><button class="area" data-area="Warszawa">Варшава</button><button class="area" data-area="Pruszków">Прушкув</button><button class="area" data-area="Piastów">Пястув</button><button class="area" data-area="Piaseczno">Пясечно</button></div>
         <div id="placeList" class="place-list"><div class="loading"><span class="spinner"></span> Ищем спортивные места вокруг Варшавы…</div></div>
         <div class="map-note">Карта и данные мест: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>. Информация может быть неполной.</div>
       </aside>
-      <div class="map-frame"><div id="map"></div><div class="map-overlay"><span class="map-key"><i class="key-dot"></i> Места на карте</span><div class="map-tools"><div class="style-picker"><button id="styleToggle" class="map-control style-toggle">Стиль <span>⌄</span></button><div id="styleMenu" class="style-menu"><button data-style="positron" class="style-option"><i class="style-swatch positron"></i><span>Чистая</span></button><button data-style="bright" class="style-option active"><i class="style-swatch bright"></i><span>Яркая</span></button><button data-style="liberty" class="style-option"><i class="style-swatch liberty"></i><span>Детальная</span></button><button data-style="dark" class="style-option"><i class="style-swatch dark"></i><span>Тёмная</span></button></div></div><button id="tiltMap" class="map-control tilt-button" title="Наклонить карту">3D</button><button id="fullscreenMap" class="map-control" title="Развернуть карту">⛶</button><button id="recenter" class="map-control" title="Весь регион">⌖</button></div></div><div class="map-scale">Варшава и окрестности</div></div>
+      <div class="map-frame"><div id="map"></div><div class="map-overlay"><button id="refreshArea" class="map-key map-refresh" type="button" title="Запросить свежие места из OpenStreetMap в этой области"><i class="key-dot"></i><span>Обновить область</span></button><div class="map-tools"><div class="style-picker"><button id="styleToggle" class="map-control style-toggle" type="button">Стиль <span>⌄</span></button><div id="styleMenu" class="style-menu"><button data-style="liberty" class="style-option active" type="button"><i class="style-swatch liberty"></i><span>Tenerifly</span></button><button data-style="positron" class="style-option" type="button"><i class="style-swatch positron"></i><span>Чистая</span></button><button data-style="bright" class="style-option" type="button"><i class="style-swatch bright"></i><span>Яркая</span></button><button data-style="dark" class="style-option" type="button"><i class="style-swatch dark"></i><span>Тёмная</span></button></div></div><button id="tiltMap" class="map-control tilt-button" type="button" title="Наклонить карту и 3D-здания">3D</button><button id="fullscreenMap" class="map-control" type="button" title="Развернуть карту">⛶</button><button id="recenter" class="map-control" type="button" title="Весь регион">⌖</button></div></div><div class="map-scale">Варшава и окрестности</div></div>
     </section>
     <footer><span>SPORTLY <span class="brand-dot">●</span></span><span>Двигайся так, как нравится тебе.</span><button id="footerSettings">Подключить OpenAI ↗</button></footer>
   </main>

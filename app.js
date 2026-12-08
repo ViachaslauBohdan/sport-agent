@@ -1,155 +1,458 @@
-import { WARSAW, SPORT_NAMES as sportNames, SPORT_ICONS as sportIcons, AREA_BOXES as areaBoxes, placeFromElement, distanceKm, matchesPlace, matchSportFromSearch, clampMapBounds, makeAccuracyCircle } from './app-core.js';
+import {
+  WARSAW, SPORT_NAMES as sportNames, SPORT_ICONS as sportIcons, AREA_BOXES as areaBoxes, areaLabel,
+  placeFromElement, distanceKm, matchesPlace, filterAndSortPlaces, parseSearch, clampMapBounds, snapBox, boxContains,
+  placesToGeoJSON, makeAccuracyCircle
+} from './app-core.js';
+import { registerPinImages, ensurePlaceLayers, SOURCE, HIGHLIGHT_SOURCE, LAYERS } from './map-layers.js';
+
+const $ = id => document.getElementById(id);
+const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const EMPTY_GEO = { type: 'FeatureCollection', features: [] };
+const REGION_VIEW = [[20.70, 52.06], [21.32, 52.40]];
+
+export const DEFAULT_MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
 const map = new maplibregl.Map({
-  container: 'map', style: 'https://tiles.openfreemap.org/styles/bright',
-  center: [WARSAW[1], WARSAW[0]], zoom: 12.5, maxPitch: 68, pitchWithRotate: true,
-  attributionControl: false
+  container: 'map', style: DEFAULT_MAP_STYLE,
+  center: [WARSAW[1], WARSAW[0]], zoom: 11.4, maxPitch: 68, pitchWithRotate: true,
+  maxBounds: [[20.3, 51.85], [21.75, 52.65]], attributionControl: false
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
 map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '© <a href="https://openfreemap.org/">OpenFreeMap</a> · © <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>' }), 'bottom-left');
+registerPinImages(map);
 
-const state = { places: [], sport: 'all', area: 'all', location: WARSAW, search: '', markers: new Map(), selected: null, queryBox: '' };
-let locationWatchId = null;
-let userMarker = null;
-let accuracyGeoJSON = { type: 'FeatureCollection', features: [] };
-let mapRequestId = 0;
-let mapRequestController = null;
-const $ = id => document.getElementById(id);
-const escapeHtml = s => String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const state = {
+  places: new Map(),
+  filters: { sport: 'all', area: 'all', water: false, sauna: false, jacuzzi: false, search: '' },
+  sort: 'distance',
+  location: null,              // [lat, lon] of live geolocation, null when off
+  selected: null, hovered: null,
+  snapshotLoaded: false, liveBoxes: [], listKey: ''
+};
+let placesGeo = EMPTY_GEO, highlightGeo = EMPTY_GEO, accuracyGeo = EMPTY_GEO;
+let locationWatchId = null, userMarker = null, liveController = null;
+const popup = new maplibregl.Popup({ offset: { bottom: [0, -60], top: [0, 0], left: [12, -30], right: [-12, -30] }, closeButton: true, closeOnClick: false, maxWidth: '290px', className: 'place-popup' });
+let suppressPopupClose = false;
+
+/* ---------- map layers ---------- */
 
 function ensureAccuracyLayer() {
-  if (!map.getSource('user-accuracy')) map.addSource('user-accuracy', { type: 'geojson', data: accuracyGeoJSON });
+  if (!map.getSource('user-accuracy')) map.addSource('user-accuracy', { type: 'geojson', data: accuracyGeo });
   if (!map.getLayer('user-accuracy-fill')) map.addLayer({ id: 'user-accuracy-fill', type: 'fill', source: 'user-accuracy', paint: { 'fill-color': '#4285f4', 'fill-opacity': 0.1 } });
   if (!map.getLayer('user-accuracy-outline')) map.addLayer({ id: 'user-accuracy-outline', type: 'line', source: 'user-accuracy', paint: { 'line-color': '#4285f4', 'line-opacity': 0.35, 'line-width': 1.5 } });
 }
-map.on('style.load', ensureAccuracyLayer);
+map.on('style.load', () => { ensureAccuracyLayer(); ensurePlaceLayers(map, placesGeo, highlightGeo); });
 
-function isVisible(p) {
-  return matchesPlace(p,{sport:state.sport,area:state.area,water:$('waterFilter').checked,sauna:$('saunaFilter').checked,jacuzzi:$('jacuzziFilter').checked,search:state.search});
+/* ---------- filtering ---------- */
+
+const filtered = () => [...state.places.values()].filter(p => matchesPlace(p, state.filters));
+const origin = () => state.location || (() => { const c = map.getCenter(); return [c.lat, c.lng]; })();
+function viewBounds() {
+  const b = map.getBounds();
+  return [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
 }
-function iconFor(p) { const key = p.sport.find(x => x !== 'other') || 'other'; return sportIcons[key] || '🏃'; }
-function drawMarkers(list) {
-  for (const marker of state.markers.values()) marker.remove();
-  state.markers.clear();
-  list.forEach(p => {
-    const element = document.createElement('button');
-    element.className = `sport-marker ${p.id === state.selected ? 'selected' : ''}`;
-    element.type = 'button'; element.title = p.name;
-    element.innerHTML = `<span>${iconFor(p)}</span>`;
-    const popup = new maplibregl.Popup({ offset: 23, closeButton: true, closeOnClick: true }).setHTML(`<b>${escapeHtml(p.name)}</b><br>${escapeHtml(p.sport.map(s=>sportNames[s]).join(' · '))}<br>${escapeHtml(p.address || p.area)}`);
-    const marker = new maplibregl.Marker({ element, anchor: 'bottom' }).setLngLat([p.lon,p.lat]).setPopup(popup).addTo(map);
-    element.addEventListener('click', () => selectPlace(p.id, false));
-    state.markers.set(p.id, marker);
+function visibleList(all = filtered()) {
+  return filterAndSortPlaces(all, { bounds: viewBounds() }, origin(), state.sort);
+}
+
+/** Full refresh after data or filters change: map pins + list. */
+function render() {
+  const all = filtered();
+  placesGeo = placesToGeoJSON(all);
+  map.getSource(SOURCE)?.setData(placesGeo);
+  if (state.selected && !all.some(p => p.id === state.selected)) clearSelection();
+  renderList(all);
+  updateHighlight();
+}
+
+function renderList(all = filtered()) {
+  const list = visibleList(all);
+  const total = state.places.size;
+  $('resultCount').textContent = !total ? 'Загружаем…' : `${list.length} в области карты · ${all.length} всего`;
+  $('resultsTitle').textContent = state.filters.sport === 'all' ? 'Места для спорта' : sportNames[state.filters.sport] || 'Места для спорта';
+  const here = origin();
+  const distBase = state.location || WARSAW;
+  const key = `${list.slice(0, 150).map(p => p.id).join('|')}#${state.location ? 'live' : here.map(n => n.toFixed(2)).join(',')}#${total}`;
+  if (key === state.listKey) return markSelectedCard();
+  state.listKey = key;
+  if (!total) return;
+  if (!list.length) {
+    const hasFilters = state.filters.sport !== 'all' || state.filters.area !== 'all' || state.filters.water || state.filters.sauna || state.filters.jacuzzi || state.filters.search;
+    $('placeList').innerHTML = `<div class="empty">${all.length ? 'В этой части карты совпадений нет. Отдали карту или передвинь её — совпадения есть в других местах.' : 'Совпадений нет. Попробуй убрать один из фильтров.'}${hasFilters ? '<br><br><button class="nearby" data-action="reset">Сбросить фильтры</button>' : ''}${all.length ? ' <button class="nearby" data-action="fit">Показать все совпадения</button>' : ''}</div>`;
+    return;
+  }
+  $('placeList').innerHTML = list.slice(0, 150).map(p => {
+    const tags = [...p.sport.filter(s => s !== 'other').map(s => sportNames[s]), ...p.amenities.filter(a => !(a === 'Сауна' && p.sport.includes('sauna')))].slice(0, 4);
+    const meta = [p.address, areaLabel(p.area)].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+    return `<article class="place-card ${p.id === state.selected ? 'selected' : ''}" data-id="${escapeHtml(p.id)}" tabindex="0">
+      <div class="place-icon">${iconFor(p)}</div>
+      <div class="place-info"><div class="place-name">${escapeHtml(p.name)}</div><div class="place-meta">${escapeHtml(meta)}</div>
+      <div class="tag-row">${(tags.length ? tags : ['Место спорта']).map(x => `<span class="tag ${p.amenities.includes(x) ? 'green' : ''}">${escapeHtml(x)}</span>`).join('')}</div></div>
+      <div class="place-distance">${formatKm(distanceKm(p, distBase))}</div></article>`;
+  }).join('') + (list.length > 150 ? `<div class="more-note">Показаны 150 ближайших из ${list.length}. Приблизь карту, чтобы увидеть остальные.</div>` : '');
+}
+
+const formatKm = km => km < 1 ? `${Math.round(km * 1000)} м` : `${km.toFixed(1)} км`;
+function iconFor(p) { const key = p.sport.find(x => x !== 'other' && x !== 'sports_centre') || p.sport[0] || 'other'; return sportIcons[key] || '🏃'; }
+
+/* ---------- selection, popup, highlight ---------- */
+
+function updateHighlight() {
+  const features = [];
+  for (const [id, kind] of [[state.hovered, 'hover'], [state.selected, 'selected']]) {
+    if (!id || (kind === 'hover' && id === state.selected)) continue;
+    const p = state.places.get(id);
+    if (!p) continue;
+    const f = placesToGeoJSON([p]).features[0];
+    f.properties.kind = kind;
+    features.push(f);
+  }
+  highlightGeo = { type: 'FeatureCollection', features };
+  map.getSource(HIGHLIGHT_SOURCE)?.setData(highlightGeo);
+}
+
+function markSelectedCard(scroll = false) {
+  document.querySelectorAll('.place-card').forEach(el => {
+    const on = el.dataset.id === state.selected;
+    el.classList.toggle('selected', on);
+    if (on && scroll) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
 }
-function render() {
-  let list = state.places.filter(isVisible).sort((a,b) => distanceKm(a,state.location)-distanceKm(b,state.location));
-  $('resultCount').textContent = `${list.length} ${list.length === 1 ? 'место' : 'мест на карте'}`;
-  $('resultsTitle').textContent = state.sport === 'all' ? 'Места для спорта' : sportNames[state.sport] || 'Места для спорта';
-  if (!state.places.length) { $('placeList').innerHTML = '<div class="empty">В этой области карты мест с такими параметрами не нашлось. Передвинь карту, чтобы посмотреть другие районы.</div>'; }
-  else if (!list.length) { $('placeList').innerHTML = '<div class="empty">Совпадений нет. Попробуй убрать один из фильтров или посмотреть соседний район.</div>'; }
-  else {
-    $('placeList').innerHTML = list.slice(0,100).map(p => {
-      const tags = [...p.sport.filter(s=>s!=='other').map(s=>sportNames[s]), ...p.amenities].slice(0,3);
-      return `<article class="place-card ${p.id===state.selected?'selected':''}" data-id="${escapeHtml(p.id)}"><div class="place-icon">${iconFor(p)}</div><div class="place-info"><div class="place-name">${escapeHtml(p.name)}</div><div class="place-meta">${escapeHtml(p.address || p.area)}${p.address ? ` · ${escapeHtml(p.area)}` : ''}</div><div class="tag-row">${(tags.length ? tags : ['Место спорта']).map(x=>`<span class="tag ${p.amenities.includes(x)?'green':''}">${escapeHtml(x)}</span>`).join('')}</div></div><div class="place-distance">${distanceKm(p,state.location).toFixed(1)} км</div></article>`;
-    }).join('');
-    document.querySelectorAll('.place-card').forEach(el => el.addEventListener('click', () => selectPlace(el.dataset.id, true)));
-  }
-  drawMarkers(list);
+
+function popupHtml(p) {
+  const sports = p.sport.filter(s => s !== 'other').map(s => `${sportIcons[s] || ''} ${sportNames[s]}`).join(' · ') || 'Спорт';
+  const extras = p.amenities.length ? `<div class="popup-tags">${p.amenities.map(a => `<span>${escapeHtml(a)}</span>`).join('')}</div>` : '';
+  const site = p.website ? `<a href="${escapeHtml(/^https?:\/\//.test(p.website) ? p.website : `https://${p.website}`)}" target="_blank" rel="noreferrer">Сайт ↗</a>` : '';
+  const phone = p.phone ? `<a href="tel:${escapeHtml(p.phone.split(';')[0].replace(/\s/g, ''))}">${escapeHtml(p.phone.split(';')[0])}</a>` : '';
+  const route = `<a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}" target="_blank" rel="noreferrer">Маршрут ↗</a>`;
+  const osm = `<a href="https://www.openstreetmap.org/${escapeHtml(p.id)}" target="_blank" rel="noreferrer">OSM</a>`;
+  const distBase = state.location || WARSAW;
+  return `<div class="popup-title">${escapeHtml(p.name)}</div><div class="popup-sports">${escapeHtml(sports)}</div>
+    <div class="popup-meta">${escapeHtml([p.address, areaLabel(p.area)].filter(Boolean).join(' · '))} · ${formatKm(distanceKm(p, distBase))}${state.location ? ' от вас' : ' от центра'}</div>
+    ${p.hours ? `<div class="popup-meta">🕒 ${escapeHtml(p.hours)}</div>` : ''}${extras}
+    <div class="popup-links">${[route, site, phone, osm].filter(Boolean).join('')}</div>`;
 }
-function selectPlace(id, pan) {
-  state.selected = id;
-  const p = state.places.find(x=>x.id===id);
+
+function selectPlace(id, { fly = false, scrollCard = false } = {}) {
+  const p = state.places.get(id);
   if (!p) return;
-  if (pan) map.flyTo({ center: [p.lon,p.lat], zoom: 15, speed: 1.15, curve: 1.4 });
-  document.querySelectorAll('.place-card').forEach(el=>el.classList.toggle('selected',el.dataset.id===id));
-  for (const [markerId, marker] of state.markers) marker.getElement().classList.toggle('selected', markerId===id);
-  if (pan) state.markers.get(id)?.togglePopup();
+  state.selected = id;
+  if (fly) map.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 15.5), speed: 1.3, curve: 1.4, essential: true });
+  suppressPopupClose = true;
+  popup.setLngLat([p.lon, p.lat]).setHTML(popupHtml(p));
+  if (!popup.isOpen()) popup.addTo(map);
+  suppressPopupClose = false;
+  updateHighlight();
+  markSelectedCard(scrollCard);
 }
-async function loadPlaces(force=false) {
-  if (!map.loaded()) return;
-  const bounds=map.getBounds();
-  const box=clampMapBounds({south:bounds.getSouth(),west:bounds.getWest(),north:bounds.getNorth(),east:bounds.getEast()})?.join(',');
-  if(!box){$('statusText').textContent='Передвинь карту в район Варшавы и пригородов';return;}
-  if(!force&&state.queryBox===box)return;
-  state.queryBox=box;
-  const requestId=++mapRequestId;
-  mapRequestController?.abort();
-  mapRequestController=new AbortController();
-  if(!state.places.length){$('placeList').innerHTML='<div class="loading"><span class="spinner"></span> Ищем места в видимой области карты…</div>';}
-  $('statusText').textContent='Ищем места в этой области карты…';
+
+function clearSelection() {
+  if (!state.selected) return;
+  state.selected = null;
+  suppressPopupClose = true; popup.remove(); suppressPopupClose = false;
+  updateHighlight();
+  markSelectedCard();
+}
+popup.on('close', () => { if (!suppressPopupClose && state.selected) { state.selected = null; updateHighlight(); markSelectedCard(); } });
+
+/* ---------- map interaction ---------- */
+
+const interactiveLayers = [LAYERS.highlight, LAYERS.pins, LAYERS.clusters, LAYERS.clusterCount];
+const hit = point => map.getLayer(LAYERS.pins) ? map.queryRenderedFeatures(point, { layers: interactiveLayers.filter(id => map.getLayer(id)) }) : [];
+
+map.on('click', async event => {
+  const feature = hit(event.point)[0];
+  if (!feature) return clearSelection();
+  if (feature.properties.cluster) {
+    const source = map.getSource(SOURCE);
+    try {
+      const zoom = await source.getClusterExpansionZoom(feature.properties.cluster_id);
+      map.easeTo({ center: feature.geometry.coordinates, zoom: Math.min(zoom + 0.3, 18), duration: 550, essential: true });
+    } catch { map.easeTo({ center: feature.geometry.coordinates, zoom: map.getZoom() + 2, duration: 550, essential: true }); }
+    return;
+  }
+  selectPlace(feature.properties.id, { scrollCard: true });
+});
+
+let lastHover = null;
+map.on('mousemove', event => {
+  const feature = hit(event.point)[0];
+  map.getCanvas().style.cursor = feature ? 'pointer' : '';
+  const id = feature && !feature.properties.cluster ? feature.properties.id : null;
+  if (id !== lastHover) {
+    lastHover = id;
+    document.querySelectorAll('.place-card.hovered').forEach(el => el.classList.remove('hovered'));
+    if (id) document.querySelector(`.place-card[data-id="${CSS.escape(id)}"]`)?.classList.add('hovered');
+  }
+});
+map.on('mouseout', () => { map.getCanvas().style.cursor = ''; });
+
+let moveTimer = null;
+map.on('moveend', () => {
+  clearTimeout(moveTimer);
+  moveTimer = setTimeout(() => { renderList(); if (!state.snapshotLoaded) loadLiveArea(); }, 120);
+});
+
+/* ---------- data ---------- */
+
+function addElements(elements) {
+  let added = 0;
+  for (const element of elements || []) {
+    const place = placeFromElement(element);
+    if (!place) continue;
+    if (!state.places.has(place.id)) added++;
+    state.places.set(place.id, place);
+  }
+  return added;
+}
+
+async function loadSnapshot() {
   try {
-    const response = await fetch(`/api/places?bbox=${encodeURIComponent(box)}`,{signal:mapRequestController.signal});
+    const response = await fetch('/data/places.json');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error||'Сервис карты временно недоступен.');
-    if(requestId!==mapRequestId)return;
-    state.places = (data.elements || []).map(placeFromElement).filter(Boolean);
+    addElements(data.elements);
+    state.snapshotLoaded = state.places.size > 0;
+    const date = data.generatedAt ? new Date(data.generatedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    $('statusText').textContent = `OpenStreetMap · ${state.places.size} мест${date ? ` · данные от ${date}` : ''}`;
     render();
-    $('statusText').textContent = 'OpenStreetMap · найдено в области карты';
-  } catch (e) {
-    if(e.name==='AbortError'||requestId!==mapRequestId)return;
-    state.queryBox='';
-    if(!state.places.length)$('placeList').innerHTML=`<div class="empty">${escapeHtml(e.message)}<br><br><button class="nearby" id="retry">Повторить поиск здесь</button></div>`;
-    $('retry')?.addEventListener('click',()=>loadPlaces(true));
-    $('resultCount').textContent=state.places.length?`${state.places.length} · область не обновилась`:'Карта временно недоступна';
-    $('statusText').textContent='Не удалось обновить список мест';
+  } catch {
+    $('statusText').textContent = 'Загружаем места из OpenStreetMap…';
+  }
+  if (!state.snapshotLoaded) loadLiveArea();
+}
+
+/** Asks the server for fresh OSM data in the visible part of the map and merges it in. */
+async function loadLiveArea({ manual = false } = {}) {
+  const clamped = clampMapBounds({ ...Object.fromEntries(['south', 'west', 'north', 'east'].map((k, i) => [k, viewBounds()[i]])) });
+  if (!clamped) { $('statusText').textContent = 'Передвинь карту в район Варшавы и пригородов'; return; }
+  const box = snapBox(clamped);
+  if (!manual && state.liveBoxes.some(b => boxContains(b, clamped))) return;
+  liveController?.abort();
+  liveController = new AbortController();
+  const button = $('refreshArea');
+  button.classList.add('loading'); button.disabled = true;
+  $('statusText').textContent = 'Обновляем места в этой области из OpenStreetMap…';
+  if (!state.places.size) $('placeList').innerHTML = '<div class="loading"><span class="spinner"></span> Ищем места в видимой области карты…</div>';
+  try {
+    const response = await fetch(`/api/places?bbox=${box.join(',')}`, { signal: liveController.signal });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Сервис карты временно недоступен.');
+    const added = addElements(data.elements);
+    state.liveBoxes.push(data.box || clamped);
+    $('statusText').textContent = `OpenStreetMap · ${state.places.size} мест${manual ? ` · область обновлена${added ? `, +${added} новых` : ''}` : ''}`;
+    render();
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    $('statusText').textContent = 'Не удалось обновить область карты';
+    if (!state.places.size) {
+      $('resultCount').textContent = 'Карта временно недоступна';
+      $('placeList').innerHTML = `<div class="empty">${escapeHtml(error.message)}<br><br><button class="nearby" data-action="retry">Повторить поиск здесь</button></div>`;
+    }
+  } finally {
+    button.classList.remove('loading'); button.disabled = false;
   }
 }
+
+/* ---------- controls ---------- */
+
+function syncControls() {
+  document.querySelectorAll('.chip').forEach(el => el.classList.toggle('active', el.dataset.sport === state.filters.sport));
+  document.querySelectorAll('.area').forEach(el => el.classList.toggle('active', el.dataset.area === state.filters.area));
+  $('waterFilter').checked = state.filters.water;
+  $('saunaFilter').checked = state.filters.sauna;
+  $('jacuzziFilter').checked = state.filters.jacuzzi;
+  $('clearSearch').hidden = !$('searchInput').value;
+}
+
 function setSport(key) {
-  state.sport = key;
-  document.querySelectorAll('.chip').forEach(el=>el.classList.toggle('active',el.dataset.sport===key));
+  state.filters.sport = key;
+  syncControls();
+  render();
+  if (key !== 'all' && !visibleList().length) fitToMatches();
+}
+
+function setArea(area, { move = true } = {}) {
+  state.filters.area = area;
+  syncControls();
+  if (move) {
+  const box = areaBoxes[area];
+  if (box) map.fitBounds([[box[1], box[0]], [box[3], box[2]]], { padding: 40, duration: 750, essential: true });
+  else map.fitBounds(REGION_VIEW, { padding: 20, duration: 750, essential: true });
+  }
   render();
 }
-function openDrawer() { $('aiDrawer').classList.add('open'); $('drawerBackdrop').classList.add('open'); setTimeout(()=>$('chatInput').focus(),200); }
+
+function resetFilters() {
+  state.filters = { sport: 'all', area: 'all', water: false, sauna: false, jacuzzi: false, search: '' };
+  $('searchInput').value = '';
+  syncControls();
+  render();
+}
+
+function fitToMatches() {
+  const all = filtered();
+  if (!all.length) return;
+  const bounds = new maplibregl.LngLatBounds();
+  all.forEach(p => bounds.extend([p.lon, p.lat]));
+  map.fitBounds(bounds, { padding: 60, maxZoom: 15.5, duration: 750, essential: true });
+}
+
+document.querySelectorAll('.chip').forEach(el => el.addEventListener('click', () => setSport(el.dataset.sport)));
+document.querySelectorAll('.area').forEach(el => el.addEventListener('click', () => setArea(el.dataset.area)));
+[['waterFilter', 'water'], ['saunaFilter', 'sauna'], ['jacuzziFilter', 'jacuzzi']].forEach(([id, key]) => $(id).addEventListener('change', () => {
+  state.filters[key] = $(id).checked;
+  render();
+  if ($(id).checked && !visibleList().length) fitToMatches();
+}));
+
+/** Enter / «Найти»: recognised sport, district and amenities become filters, the rest is a text search. */
+let typingTimer = null;
+function applyParsedSearch(raw, { commitChips = false, fly = false } = {}) {
+  const parsed = parseSearch(raw);
+  if (commitChips) {
+    if (parsed.sport) state.filters.sport = parsed.sport;
+    if (parsed.area) state.filters.area = parsed.area;
+    if (parsed.water) state.filters.water = true;
+    if (parsed.sauna) state.filters.sauna = true;
+    if (parsed.jacuzzi) state.filters.jacuzzi = true;
+    state.filters.search = parsed.text;
+    syncControls();
+    render();
+    if (fly) {
+      if (parsed.area) setArea(parsed.area);
+      else if (!visibleList().length) fitToMatches();
+    }
+    return;
+  }
+  // Live typing: filter with transient parsed tokens without wiping existing chip selections when backspace is pressed
+  state.filters.search = raw.trim() ? parsed.text : '';
+  state.filters.liveQuery = raw.trim() ? parsed : null;
+  render();
+}
+function doSearch() {
+  clearTimeout(typingTimer);
+  state.filters.liveQuery = null;
+  applyParsedSearch($('searchInput').value, { commitChips: true, fly: true });
+}
+$('searchButton').addEventListener('click', doSearch);
+$('searchInput').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+$('searchInput').addEventListener('input', () => {
+  $('clearSearch').hidden = !$('searchInput').value;
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => applyParsedSearch($('searchInput').value), 160);
+});
+$('clearSearch').addEventListener('click', () => {
+  clearTimeout(typingTimer);
+  $('searchInput').value = ''; state.filters.search = ''; state.filters.liveQuery = null;
+  syncControls(); render(); $('searchInput').focus();
+});
+
+$('placeList').addEventListener('click', e => {
+  const action = e.target.closest('[data-action]')?.dataset.action;
+  if (action === 'reset') return resetFilters();
+  if (action === 'fit') return fitToMatches();
+  if (action === 'retry') return loadLiveArea({ manual: true });
+  const card = e.target.closest('.place-card');
+  if (card) selectPlace(card.dataset.id, { fly: true });
+});
+$('placeList').addEventListener('keydown', e => {
+  const card = e.target.closest('.place-card');
+  if (card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectPlace(card.dataset.id, { fly: true }); }
+});
+$('placeList').addEventListener('mouseover', e => {
+  const id = e.target.closest('.place-card')?.dataset.id || null;
+  if (id !== state.hovered) { state.hovered = id; updateHighlight(); }
+});
+$('placeList').addEventListener('mouseleave', () => { state.hovered = null; updateHighlight(); });
+
+$('sortButton').addEventListener('click', () => {
+  state.sort = state.sort === 'distance' ? 'name' : 'distance';
+  $('sortButton').textContent = state.sort === 'distance' ? 'Рядом сначала ⇅' : 'По названию ⇅';
+  state.listKey = '';
+  renderList();
+});
+$('refreshArea').addEventListener('click', () => loadLiveArea({ manual: true }));
+
+/* ---------- live location ---------- */
+
+function stopTracking() {
+  if (locationWatchId !== null) navigator.geolocation.clearWatch(locationWatchId);
+  locationWatchId = null; state.location = null; accuracyGeo = EMPTY_GEO;
+  userMarker?.remove(); userMarker = null; map.getSource('user-accuracy')?.setData(accuracyGeo);
+  $('nearMe').classList.remove('tracking'); $('nearMe').textContent = '◎ Рядом со мной';
+  state.listKey = ''; renderList();
+}
+$('nearMe').addEventListener('click', () => {
+  if (locationWatchId !== null) { stopTracking(); $('statusText').textContent = 'Варшава и пригороды'; return; }
+  if (!navigator.geolocation) { $('statusText').textContent = 'Геолокация недоступна в этом браузере'; return; }
+  $('nearMe').textContent = '◌ Определяем…';
+  locationWatchId = navigator.geolocation.watchPosition(pos => {
+    const { latitude, longitude, accuracy } = pos.coords, first = !userMarker;
+    state.location = [latitude, longitude];
+    accuracyGeo = makeAccuracyCircle(latitude, longitude, accuracy || 50);
+    map.getSource('user-accuracy')?.setData(accuracyGeo);
+    if (!userMarker) {
+      const element = document.createElement('div');
+      element.className = 'user-location-marker'; element.title = 'Ваша текущая позиция';
+      userMarker = new maplibregl.Marker({ element, anchor: 'center' }).setLngLat([longitude, latitude]).addTo(map);
+    } else userMarker.setLngLat([longitude, latitude]);
+    if (first) map.flyTo({ center: [longitude, latitude], zoom: 14, speed: 1.2, essential: true });
+    $('nearMe').classList.add('tracking'); $('nearMe').textContent = '● Живая локация';
+    $('statusText').textContent = `Рядом с вами · точность ±${Math.round(accuracy || 0)} м`;
+    state.listKey = ''; renderList();
+  }, err => {
+    stopTracking();
+    $('statusText').textContent = err.code === 1 ? 'Разреши доступ к геолокации в браузере' : 'Не удалось определить локацию';
+  }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
+});
+
+/* ---------- map tools ---------- */
+
+$('recenter').addEventListener('click', () => {
+  state.filters.area = 'all'; syncControls(); render();
+  map.flyTo({ center: [WARSAW[1], WARSAW[0]], zoom: 11.4, bearing: 0, pitch: 0, duration: 900, essential: true });
+  $('tiltMap').classList.remove('active');
+});
+$('styleToggle').addEventListener('click', e => { e.stopPropagation(); $('styleMenu').classList.toggle('open'); });
+document.querySelectorAll('.style-option').forEach(button => button.addEventListener('click', () => {
+  map.setStyle(`https://tiles.openfreemap.org/styles/${button.dataset.style}`, { diff: false });
+  document.querySelectorAll('.style-option').forEach(item => item.classList.toggle('active', item === button));
+  $('styleMenu').classList.remove('open');
+}));
+document.addEventListener('click', e => { if (!$('styleMenu').contains(e.target) && !$('styleToggle').contains(e.target)) $('styleMenu').classList.remove('open'); });
+$('tiltMap').addEventListener('click', () => { const active = $('tiltMap').classList.toggle('active'); map.easeTo({ pitch: active ? 54 : 0, bearing: active ? -18 : 0, duration: 900, essential: true }); });
+$('fullscreenMap').addEventListener('click', async () => {
+  const frame = document.querySelector('.map-frame');
+  try { if (!document.fullscreenElement) await frame.requestFullscreen?.(); else await document.exitFullscreen?.(); } catch { /* not allowed */ }
+});
+document.addEventListener('fullscreenchange', () => setTimeout(() => map.resize(), 50));
+
+/* ---------- AI drawer ---------- */
+
+function openDrawer() { $('aiDrawer').classList.add('open'); $('drawerBackdrop').classList.add('open'); setTimeout(() => $('chatInput').focus(), 200); }
 function closeDrawer() { $('aiDrawer').classList.remove('open'); $('drawerBackdrop').classList.remove('open'); }
-function addMessage(text, user=false) { const div=document.createElement('div'); div.className=user?'user-message':'bot-message'; div.textContent=text; $('chatBody').append(div); $('chatBody').scrollTop=$('chatBody').scrollHeight; }
+function addMessage(text, user = false) { const div = document.createElement('div'); div.className = user ? 'user-message' : 'bot-message'; div.textContent = text; $('chatBody').append(div); $('chatBody').scrollTop = $('chatBody').scrollHeight; }
 async function askAI(question) {
-  addMessage(question,true);
-  const waiting=document.createElement('div'); waiting.className='bot-message'; waiting.textContent='Подбираю варианты…'; $('chatBody').append(waiting);
+  addMessage(question, true);
+  const waiting = document.createElement('div'); waiting.className = 'bot-message'; waiting.textContent = 'Подбираю варианты…'; $('chatBody').append(waiting);
   try {
-    const matches=state.places.filter(isVisible).slice(0,60).map(p=>({name:p.name,sports:p.sport.map(s=>sportNames[s]),amenities:p.amenities,address:p.address||p.area}));
-    const response=await fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,places:matches,filters:{sport:state.sport,area:state.area,water:$('waterFilter').checked,sauna:$('saunaFilter').checked,jacuzzi:$('jacuzziFilter').checked}})});
-    const data=await response.json(); waiting.remove(); addMessage(data.answer||data.error||'Не получилось ответить.');
+    const list = visibleList();
+    const matches = (list.length ? list : filtered()).slice(0, 60).map(p => ({ name: p.name, sports: p.sport.map(s => sportNames[s]), amenities: p.amenities, address: [p.address, areaLabel(p.area)].filter(Boolean).join(', ') }));
+    const response = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, places: matches, filters: state.filters }) });
+    const data = await response.json(); waiting.remove(); addMessage(data.answer || data.error || 'Не получилось ответить.');
   } catch { waiting.remove(); addMessage('Не получилось связаться с AI. Проверь, что сервер запущен и OpenAI подключён.'); }
 }
-document.querySelectorAll('.chip').forEach(el=>el.addEventListener('click',()=>setSport(el.dataset.sport)));
-document.querySelectorAll('.area').forEach(el=>el.addEventListener('click',()=>{state.area=el.dataset.area;document.querySelectorAll('.area').forEach(x=>x.classList.toggle('active',x===el));if(state.area!=='all'){const b=areaBoxes[state.area];if(b)map.fitBounds([[b[1],b[0]],[b[3],b[2]]],{padding:55,duration:900});}else map.flyTo({center:[WARSAW[1],WARSAW[0]],zoom:10,duration:900});render();}));
-['waterFilter','saunaFilter','jacuzziFilter'].forEach(id=>$(id).addEventListener('change',render));
-function doSearch(){state.search=$('searchInput').value;const found=matchSportFromSearch(state.search);if(found)setSport(found);else render();}
-$('searchButton').addEventListener('click',doSearch);$('searchInput').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch()});$('searchInput').addEventListener('input',()=>{if(!$('searchInput').value) {state.search='';render();}});
-$('nearMe').addEventListener('click',()=>{
-  if(locationWatchId!==null){
-    navigator.geolocation.clearWatch(locationWatchId); locationWatchId=null; state.location=WARSAW; accuracyGeoJSON={type:'FeatureCollection',features:[]};
-    userMarker?.remove(); userMarker=null; map.getSource('user-accuracy')?.setData(accuracyGeoJSON);
-    $('nearMe').classList.remove('tracking'); $('nearMe').textContent='◎ Рядом со мной'; $('statusText').textContent='Варшава и пригороды'; render(); return;
-  }
-  if(!navigator.geolocation){$('statusText').textContent='Геолокация недоступна в этом браузере';return;}
-  $('nearMe').textContent='◌ Определяем…';
-  locationWatchId=navigator.geolocation.watchPosition(pos=>{
-    const {latitude,longitude,accuracy}=pos.coords, first=!userMarker;
-    state.location=[latitude,longitude]; accuracyGeoJSON=makeAccuracyCircle(latitude,longitude,accuracy||50);
-    const source=map.getSource('user-accuracy'); if(source)source.setData(accuracyGeoJSON);
-    if(!userMarker){const element=document.createElement('div');element.className='user-location-marker';element.title='Ваша текущая позиция';userMarker=new maplibregl.Marker({element,anchor:'center'}).setLngLat([longitude,latitude]).addTo(map);}
-    else userMarker.setLngLat([longitude,latitude]);
-    if(first)map.flyTo({center:[longitude,latitude],zoom:14,speed:1.15});
-    $('nearMe').classList.add('tracking'); $('nearMe').textContent='● Живая локация'; $('statusText').textContent=`Рядом с вами · точность ±${Math.round(accuracy||0)} м`; render();
-  },err=>{
-    locationWatchId=null; $('nearMe').classList.remove('tracking'); $('nearMe').textContent='◎ Рядом со мной';
-    $('statusText').textContent=err.code===1?'Разреши доступ к геолокации в браузере':'Не удалось определить локацию';
-  },{enableHighAccuracy:true,maximumAge:10000,timeout:15000});
+$('aiOpen').addEventListener('click', openDrawer); $('closeDrawer').addEventListener('click', closeDrawer); $('drawerBackdrop').addEventListener('click', closeDrawer);
+document.querySelectorAll('.suggestions button').forEach(b => b.addEventListener('click', () => { $('chatInput').value = b.textContent; $('chatForm').requestSubmit(); }));
+$('chatForm').addEventListener('submit', e => { e.preventDefault(); const q = $('chatInput').value.trim(); if (!q) return; $('chatInput').value = ''; askAI(q); });
+function settingsOpen() { $('settingsModal').classList.add('open'); }
+function settingsClose() { $('settingsModal').classList.remove('open'); }
+['settingsButton', 'footerSettings'].forEach(id => $(id).addEventListener('click', settingsOpen)); $('closeSettings').addEventListener('click', settingsClose); $('doneSettings').addEventListener('click', settingsClose); $('settingsModal').addEventListener('click', e => { if (e.target === $('settingsModal')) settingsClose(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); settingsClose(); clearSelection(); } });
+fetch('/api/status').then(r => r.json()).then(d => { const el = $('keyStatus'); el.classList.toggle('ready', d.aiReady); el.innerHTML = `<span class="status-light"></span><span>${d.aiReady ? 'OpenAI подключён — AI-гид готов' : 'Ключ не настроен — добавь OPENAI_API_KEY на сервере'}</span>`; if (!d.aiReady) document.querySelector('.privacy-note').textContent = 'Для ответов AI сначала подключи OPENAI_API_KEY.'; }).catch(() => {});
+
+map.on('load', () => {
+  document.querySelector('#map .maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  ensureAccuracyLayer(); ensurePlaceLayers(map, placesGeo, highlightGeo); loadSnapshot();
 });
-$('recenter').addEventListener('click',()=>{state.location=WARSAW;state.area='all';document.querySelectorAll('.area').forEach(x=>x.classList.toggle('active',x.dataset.area==='all'));map.flyTo({center:[WARSAW[1],WARSAW[0]],zoom:12.5,bearing:0,pitch:0,duration:900});$('tiltMap').classList.remove('active');});
-$('styleToggle').addEventListener('click',e=>{e.stopPropagation();$('styleMenu').classList.toggle('open');});
-document.querySelectorAll('.style-option').forEach(button=>button.addEventListener('click',()=>{const style=button.dataset.style;map.setStyle(`https://tiles.openfreemap.org/styles/${style}`);document.querySelectorAll('.style-option').forEach(item=>item.classList.toggle('active',item===button));$('styleMenu').classList.remove('open');}));
-document.addEventListener('click',e=>{if(!$('styleMenu').contains(e.target)&&!$('styleToggle').contains(e.target))$('styleMenu').classList.remove('open');});
-$('tiltMap').addEventListener('click',()=>{const active=$('tiltMap').classList.toggle('active');map.easeTo({pitch:active?54:0,bearing:active?-18:0,duration:900});});
-$('fullscreenMap').addEventListener('click',async()=>{const frame=document.querySelector('.map-frame');if(!document.fullscreenElement){await frame.requestFullscreen?.();}else await document.exitFullscreen?.();setTimeout(()=>map.resize(),100);});
-$('aiOpen').addEventListener('click',openDrawer);$('closeDrawer').addEventListener('click',closeDrawer);$('drawerBackdrop').addEventListener('click',closeDrawer);
-document.querySelectorAll('.suggestions button').forEach(b=>b.addEventListener('click',()=>{$('chatInput').value=b.textContent;$('chatForm').requestSubmit();}));
-$('chatForm').addEventListener('submit',e=>{e.preventDefault();const q=$('chatInput').value.trim();if(!q)return;$('chatInput').value='';askAI(q);});
-function settingsOpen(){ $('settingsModal').classList.add('open'); }
-function settingsClose(){ $('settingsModal').classList.remove('open'); }
-['settingsButton','footerSettings'].forEach(id=>$(id).addEventListener('click',settingsOpen));$('closeSettings').addEventListener('click',settingsClose);$('doneSettings').addEventListener('click',settingsClose);$('settingsModal').addEventListener('click',e=>{if(e.target===$('settingsModal'))settingsClose();});
-fetch('/api/status').then(r=>r.json()).then(d=>{const el=$('keyStatus');el.classList.toggle('ready',d.aiReady);el.innerHTML=`<span class="status-light"></span><span>${d.aiReady?'OpenAI подключён — AI-гид готов':'Ключ не настроен — добавь OPENAI_API_KEY на сервере'}</span>`;if(!d.aiReady)document.querySelector('.privacy-note').textContent='Для ответов AI сначала подключи OPENAI_API_KEY.';}).catch(()=>{});
-map.on('load',()=>{ensureAccuracyLayer();loadPlaces();});
-map.on('moveend',()=>loadPlaces());

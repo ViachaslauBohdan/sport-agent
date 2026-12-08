@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   AREA_BOXES, SPORT_NAMES, amenitiesFromTags, clampMapBounds, detectArea, distanceKm,
   filterAndSortPlaces, makeAccuracyCircle, matchSportFromSearch, matchesPlace,
-  placeFromElement, sportsFromTags
+  parseSearch, placeFromElement, placesToGeoJSON, sportsFromTags
 } from '../app-core.js';
 
 const sportTags = {
@@ -85,4 +85,30 @@ test('live location accuracy geometry is a closed GeoJSON polygon', () => {
   assert.ok(ring.length > 30);
   assert.deepEqual(ring[0], ring.at(-1));
   assert.ok(ring.every(([lon, lat]) => Number.isFinite(lon) && Number.isFinite(lat)));
+});
+
+test('parseSearch extracts sport, district and amenities without leaving stale keywords that zero out results', () => {
+  const parsed = parseSearch('Падел с сауной в Пясечно рядом');
+  assert.equal(parsed.sport, 'padel');
+  assert.equal(parsed.sauna, true);
+  assert.equal(parsed.area, 'Piaseczno');
+  assert.equal(parsed.text, '');
+
+  const nearby = parseSearch('бассейн и джакузи рядом');
+  assert.equal(nearby.sport, 'swimming');
+  assert.equal(nearby.jacuzzi, true);
+  assert.equal(nearby.text, '');
+});
+
+test('amenitiesFromTags ignores negative tags and street names containing sauna/pool', () => {
+  assert.deepEqual(amenitiesFromTags({ sauna: 'no', 'addr:street': 'Saunowa' }), []);
+  assert.deepEqual(amenitiesFromTags({ swimming_pool: 'no', jacuzzi: 'no' }), []);
+});
+
+test('placesToGeoJSON outputs valid point features with sport icon keys', () => {
+  const geo = placesToGeoJSON(venues, 'node/1');
+  assert.equal(geo.features.length, 3);
+  assert.equal(geo.features[0].properties.icon, 'padel');
+  assert.equal(geo.features[0].properties.selected, 1);
+  assert.deepEqual(geo.features[0].geometry.coordinates, [21.01, 52.23]);
 });

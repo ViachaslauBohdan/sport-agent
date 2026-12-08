@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import {
-  AREA_BOXES, CLUB_CHAINS, SPORT_NAMES, amenitiesFromTags, clampMapBounds, detectArea, detectClubChain, distanceKm,
+  AREA_BOXES, CLUB_CHAINS, SPORT_NAMES, amenitiesFromTags, assignAreaFromPolygons, clampMapBounds, detectArea, detectClubChain, distanceKm,
   filterAndSortPlaces, googleMapsRouteUrl, makeAccuracyCircle, makeRadiusCircle, matchSportFromSearch, matchesPlace,
   parseSearch, placeFromElement, placesToGeoJSON, radiusBounds, sportsFromTags
 } from '../app-core.js';
@@ -71,9 +72,9 @@ test('distance is measured from live location and nearest places sort first', ()
   assert.ok(distanceKm(venues[0], live) > 1);
 });
 
-test('map request bounds are clamped to Warsaw and reject non-overlapping bounds', () => {
+test('map request bounds are clamped to Greater Warsaw (<= 20 km) and reject non-overlapping bounds', () => {
   const bounds = clampMapBounds({ south: 51.9, west: 20.4, north: 52.7, east: 21.7 });
-  assert.deepEqual(bounds, [52.145, 20.855, 52.355, 21.145]);
+  assert.deepEqual(bounds, [52.185, 20.905, 52.395, 21.195]);
   assert.equal(clampMapBounds({ south: 50, west: 20, north: 51, east: 21 }), null);
   assert.equal(clampMapBounds({ south: NaN, west: 20.9, north: 52.3, east: 21.1 }), null);
 });
@@ -157,4 +158,29 @@ test('detects and filters sports club chains (Zdrofit, Calypso, Well Fitness, Ci
   assert.equal(parsed.sauna, true);
   assert.equal(parsed.text, '');
   assert.ok(Object.keys(CLUB_CHAINS).length >= 10);
+});
+
+test('data/areas.json includes all 18 Warsaw districts and suburbs <= 20 km and assigns places by polygon', async () => {
+  const areas = JSON.parse(await readFile(new URL('../data/areas.json', import.meta.url), 'utf8'));
+  const districts = areas.features.filter(f => f.properties.group === 'district');
+  const suburbs = areas.features.filter(f => f.properties.group === 'suburb');
+  assert.equal(districts.length, 18, 'all 18 Warsaw dzielnice present');
+  assert.ok(suburbs.length >= 50, 'all suburbs within 20 km present');
+  assert.ok(suburbs.every(f => f.properties.distKm <= 20), 'every suburb is within 20 km of Warsaw border');
+
+  const mokotowPlace = placeFromElement({ type: 'node', id: 101, lat: 52.193, lon: 21.035, tags: { name: 'Mokotów Gym', leisure: 'fitness_centre' } });
+  assignAreaFromPolygons(mokotowPlace, areas.features);
+  assert.equal(mokotowPlace.district, 'Mokotów');
+  assert.ok(matchesPlace(mokotowPlace, { area: 'Mokotów' }));
+  assert.ok(matchesPlace(mokotowPlace, { area: 'Warszawa' }), 'Warsaw city filter includes all 18 districts');
+  assert.ok(!matchesPlace(mokotowPlace, { area: 'Wola' }));
+
+  const legionowoPlace = placeFromElement({ type: 'node', id: 102, lat: 52.404, lon: 20.928, tags: { name: 'Legionowo Arena', leisure: 'sports_centre' } });
+  assignAreaFromPolygons(legionowoPlace, areas.features);
+  assert.equal(legionowoPlace.area, 'Legionowo');
+  assert.ok(matchesPlace(legionowoPlace, { area: 'Legionowo' }));
+  assert.ok(!matchesPlace(legionowoPlace, { area: 'Warszawa' }));
+
+  assert.equal(parseSearch('фитнес на Мокотуве').area, 'Mokotów');
+  assert.equal(parseSearch('бассейн в Легионово').area, 'Legionowo');
 });

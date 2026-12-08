@@ -11,7 +11,22 @@ function limited(ip) {
 }
 
 const VALID_SPORTS = ['all', 'padel', 'squash', 'tennis', 'table_tennis', 'football', 'basketball', 'volleyball', 'badminton', 'climbing', 'swimming', 'fitness', 'sauna'];
-const VALID_AREAS = ['all', 'Warszawa', 'Pruszków', 'Piastów', 'Piaseczno'];
+const VALID_AREAS = [
+  'all', 'Warszawa',
+  'Śródmieście', 'Mokotów', 'Wola', 'Ursynów', 'Bielany', 'Praga-Południe', 'Praga-Północ',
+  'Targówek', 'Bemowo', 'Ochota', 'Białołęka', 'Wawer', 'Żoliborz', 'Wilanów', 'Włochy',
+  'Ursus', 'Wesoła', 'Rembertów',
+  'Pruszków', 'Piastów', 'Piaseczno', 'Konstancin-Jeziorna', 'Lesznowola', 'Raszyn',
+  'Michałowice', 'Nadarzyn', 'Brwinów', 'Podkowa Leśna', 'Milanówek', 'Grodzisk Mazowiecki',
+  'Ożarów Mazowiecki', 'Stare Babice', 'Izabelin', 'Łomianki', 'Czosnów', 'Jabłonna',
+  'Legionowo', 'Wieliszew', 'Nieporęt', 'Marki', 'Ząbki', 'Zielonka', 'Kobyłka',
+  'Wołomin', 'Radzymin', 'Sulejówek', 'Halinów', 'Wiązowna', 'Józefów', 'Otwock',
+  'Karczew', 'Celestynów', 'Góra Kalwaria', 'Prażmów', 'Tarczyn', 'Żabia Wola',
+  'Błonie', 'Leszno', 'Nowy Dwór Mazowiecki', 'Dębe Wielkie', 'Klembów', 'Dąbrówka',
+  'Serock', 'Pomiechówek', 'Zakroczym', 'Kołbiel', 'Mińsk Mazowiecki', 'Stanisławów',
+  'Poświętne', 'Nasielsk', 'Sobienie-Jeziory', 'Somianka', 'Tłuszcz', 'Chynów',
+  'Leoncin', 'Siennica', 'Osieck', 'Pokrzywnica', 'Grójec'
+];
 const VALID_CHAINS = ['all', 'zdrofit', 'calypso', 'well_fitness', 'cityfit', 'just_gym', 'xtreme', 'energy', 'total_fitness', 'osir', 'other_club'];
 
 const AGENT_SCHEMA = {

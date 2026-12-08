@@ -11,7 +11,7 @@
   },
   "headers": [
     {
-      "source": "/data/places.json",
+      "source": "/data/(places|areas).json",
       "headers": [
         {
           "key": "Cache-Control",

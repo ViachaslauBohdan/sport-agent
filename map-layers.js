@@ -5,7 +5,16 @@ import { SPORT_ICONS, SPORT_COLORS } from './app-core.js';
 
 export const SOURCE = 'places';
 export const HIGHLIGHT_SOURCE = 'place-highlight';
-export const LAYERS = { clusters: 'place-clusters', clusterCount: 'place-cluster-count', pins: 'place-pins', highlight: 'place-highlight-pin' };
+export const AREA_SOURCE = 'areas-highlight';
+export const LAYERS = {
+  areaFill: 'area-highlight-fill',
+  areaGlow: 'area-highlight-glow',
+  areaLine: 'area-highlight-line',
+  clusters: 'place-clusters',
+  clusterCount: 'place-cluster-count',
+  pins: 'place-pins',
+  highlight: 'place-highlight-pin'
+};
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
 /** Draws a teardrop pin with a sport emoji. Returns ImageData at 2x pixel ratio. */
@@ -45,7 +54,38 @@ export function registerPinImages(map) {
 }
 
 /** (Re)creates sources and layers; call on every 'style.load' because setStyle wipes them. */
-export function ensurePlaceLayers(map, data = EMPTY, highlight = EMPTY) {
+export function ensurePlaceLayers(map, data = EMPTY, highlight = EMPTY, areaHighlight = EMPTY) {
+  if (!map.getSource(AREA_SOURCE)) map.addSource(AREA_SOURCE, { type: 'geojson', data: areaHighlight });
+  if (!map.getLayer(LAYERS.areaFill)) {
+    map.addLayer({
+      id: LAYERS.areaFill, type: 'fill', source: AREA_SOURCE,
+      paint: {
+        'fill-color': ['case', ['==', ['get', 'mode'], 'preview'], '#0ea5e9', '#16a34a'],
+        'fill-opacity': ['case', ['==', ['get', 'mode'], 'subgrid'], 0.04, ['==', ['get', 'mode'], 'preview'], 0.10, 0.13]
+      }
+    });
+  }
+  if (!map.getLayer(LAYERS.areaGlow)) {
+    map.addLayer({
+      id: LAYERS.areaGlow, type: 'line', source: AREA_SOURCE,
+      paint: {
+        'line-color': ['case', ['==', ['get', 'mode'], 'preview'], '#0284c7', '#15803d'],
+        'line-width': ['case', ['==', ['get', 'mode'], 'subgrid'], 2, 7],
+        'line-opacity': ['case', ['==', ['get', 'mode'], 'subgrid'], 0.08, 0.24],
+        'line-blur': 2
+      }
+    });
+  }
+  if (!map.getLayer(LAYERS.areaLine)) {
+    map.addLayer({
+      id: LAYERS.areaLine, type: 'line', source: AREA_SOURCE,
+      paint: {
+        'line-color': ['case', ['==', ['get', 'mode'], 'preview'], '#0284c7', '#15803d'],
+        'line-width': ['case', ['==', ['get', 'mode'], 'subgrid'], 1.2, 2.6],
+        'line-opacity': ['case', ['==', ['get', 'mode'], 'subgrid'], 0.42, 0.92]
+      }
+    });
+  }
   if (!map.getSource(SOURCE)) {
     map.addSource(SOURCE, { type: 'geojson', data, cluster: true, clusterMaxZoom: 14, clusterRadius: 46, promoteId: 'id' });
   }

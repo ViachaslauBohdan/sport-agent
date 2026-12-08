@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const port = Number(process.env.PORT || 4173);
 const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 const routes = { '/api/places': placesHandler, '/api/ask': askHandler, '/api/status': statusHandler };
-const PUBLIC = new Set(['/index.html', '/app.js', '/app-core.js', '/map-layers.js', '/styles.css', '/data/places.json']);
+const PUBLIC = new Set(['/index.html', '/app.js', '/app-core.js', '/map-layers.js', '/styles.css', '/data/places.json', '/data/areas.json']);
 
 async function readJson(req) {
   let raw = '';

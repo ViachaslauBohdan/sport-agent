@@ -1,21 +1,21 @@
 import {
   WARSAW, SPORT_NAMES as sportNames, SPORT_ICONS as sportIcons, CLUB_CHAINS as clubChains, AREA_BOXES as areaBoxes, areaLabel,
-  placeFromElement, distanceKm, matchesPlace, filterAndSortPlaces, parseSearch, clampMapBounds, snapBox, boxContains,
+  placeFromElement, assignAreaFromPolygons, normalizeText, distanceKm, matchesPlace, filterAndSortPlaces, parseSearch, clampMapBounds, snapBox, boxContains,
   placesToGeoJSON, makeAccuracyCircle, makeRadiusCircle, radiusBounds, googleMapsRouteUrl
 } from './app-core.js';
-import { registerPinImages, ensurePlaceLayers, SOURCE, HIGHLIGHT_SOURCE, LAYERS } from './map-layers.js';
+import { registerPinImages, ensurePlaceLayers, SOURCE, HIGHLIGHT_SOURCE, AREA_SOURCE, LAYERS } from './map-layers.js';
 
 const $ = id => document.getElementById(id);
 const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const EMPTY_GEO = { type: 'FeatureCollection', features: [] };
-const REGION_VIEW = [[20.70, 52.06], [21.32, 52.40]];
+const REGION_VIEW = [[20.52, 51.90], [21.60, 52.58]];
 
 export const DEFAULT_MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
 const map = new maplibregl.Map({
   container: 'map', style: DEFAULT_MAP_STYLE,
   center: [WARSAW[1], WARSAW[0]], zoom: 11.4, maxPitch: 68, pitchWithRotate: true,
-  maxBounds: [[20.3, 51.85], [21.75, 52.65]], attributionControl: false
+  maxBounds: [[20.15, 51.68], [21.95, 52.82]], attributionControl: false
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
 map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '© <a href="https://openfreemap.org/">OpenFreeMap</a> · © <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>' }), 'bottom-left');
@@ -28,9 +28,10 @@ const state = {
   location: null,              // [lat, lon] of live geolocation, null when off
   radiusKm: 3,                 // active radius around live location in km
   selected: null, hovered: null,
+  areaFeatures: [], areaMap: new Map(), areaGroup: 'districts', areaExpanded: false, previewArea: null,
   snapshotLoaded: false, liveBoxes: [], listKey: ''
 };
-let placesGeo = EMPTY_GEO, highlightGeo = EMPTY_GEO, accuracyGeo = EMPTY_GEO, radiusGeo = EMPTY_GEO;
+let placesGeo = EMPTY_GEO, highlightGeo = EMPTY_GEO, accuracyGeo = EMPTY_GEO, radiusGeo = EMPTY_GEO, areaHighlightGeo = EMPTY_GEO;
 let locationWatchId = null, userMarker = null, liveController = null;
 const popup = new maplibregl.Popup({ offset: { bottom: [0, -60], top: [0, 0], left: [12, -30], right: [-12, -30] }, closeButton: true, closeOnClick: false, maxWidth: '290px', className: 'place-popup' });
 let suppressPopupClose = false;
@@ -45,7 +46,7 @@ function ensureAccuracyLayer() {
   if (!map.getLayer('user-accuracy-fill')) map.addLayer({ id: 'user-accuracy-fill', type: 'fill', source: 'user-accuracy', paint: { 'fill-color': '#4285f4', 'fill-opacity': 0.16 } });
   if (!map.getLayer('user-accuracy-outline')) map.addLayer({ id: 'user-accuracy-outline', type: 'line', source: 'user-accuracy', paint: { 'line-color': '#4285f4', 'line-opacity': 0.45, 'line-width': 1.5, 'line-dasharray': [2, 2] } });
 }
-map.on('style.load', () => { ensureAccuracyLayer(); ensurePlaceLayers(map, placesGeo, highlightGeo); });
+map.on('style.load', () => { ensureAccuracyLayer(); ensurePlaceLayers(map, placesGeo, highlightGeo, areaHighlightGeo); });
 
 /* ---------- filtering ---------- */
 
@@ -68,6 +69,8 @@ function render() {
   placesGeo = placesToGeoJSON(all);
   map.getSource(SOURCE)?.setData(placesGeo);
   if (state.selected && !all.some(p => p.id === state.selected)) clearSelection();
+  updateAreaHighlightLayer();
+  if (state.areaFeatures.length) renderAreaPills();
   renderList(all);
   updateHighlight();
 }
@@ -83,7 +86,11 @@ function renderList(all = filtered()) {
       : `${list.length} в области карты · ${all.length} всего`;
   $('resultsTitle').textContent = state.filters.chain !== 'all'
     ? (clubChains[state.filters.chain]?.label || 'Места для спорта')
-    : state.filters.sport === 'all' ? 'Места для спорта' : sportNames[state.filters.sport] || 'Места для спорта';
+    : state.filters.sport !== 'all'
+      ? (sportNames[state.filters.sport] || 'Места для спорта')
+      : state.filters.area !== 'all'
+        ? (state.areaMap.get(state.filters.area)?.properties?.nameRu || areaLabel(state.filters.area))
+        : 'Места для спорта';
   const here = origin();
   const distBase = state.location || WARSAW;
   const key = `${list.slice(0, 150).map(p => p.id).join('|')}#${state.location ? `live:${state.location.map(n => n.toFixed(4)).join(',')}:${state.radiusKm}` : here.map(n => n.toFixed(2)).join(',')}#${total}`;
@@ -102,7 +109,8 @@ function renderList(all = filtered()) {
   $('placeList').innerHTML = list.slice(0, 150).map(p => {
     const chainBadge = p.chainLabel ? [p.chainLabel] : [];
     const tags = [...chainBadge, ...p.sport.filter(s => s !== 'other').map(s => sportNames[s]), ...p.amenities.filter(a => !(a === 'Сауна' && p.sport.includes('sauna')))].slice(0, 4);
-    const meta = [p.address, areaLabel(p.area)].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+    const placeArea = p.district ? `${areaLabel(p.district)}, Варшава` : areaLabel(p.areaId || p.area);
+    const meta = [p.address, placeArea].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
     const gmaps = googleMapsRouteUrl(p, state.location);
     return `<article class="place-card ${p.id === state.selected ? 'selected' : ''}" data-id="${escapeHtml(p.id)}" tabindex="0">
       <div class="place-icon">${iconFor(p)}</div>
@@ -148,8 +156,9 @@ function popupHtml(p) {
   const route = `<a class="popup-route-btn" href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noreferrer">📍 Google Maps маршрут ↗</a>`;
   const osm = `<a href="https://www.openstreetmap.org/${escapeHtml(p.id)}" target="_blank" rel="noreferrer">OSM</a>`;
   const distBase = state.location || WARSAW;
+  const placeArea = p.district ? `${areaLabel(p.district)}, Варшава` : areaLabel(p.areaId || p.area);
   return `<div class="popup-title">${escapeHtml(p.name)}</div><div class="popup-sports">${escapeHtml(sports)}</div>
-    <div class="popup-meta">${escapeHtml([p.address, areaLabel(p.area)].filter(Boolean).join(' · '))} · ${formatKm(distanceKm(p, distBase))}${state.location ? ' от вас' : ' от центра'}</div>
+    <div class="popup-meta">${escapeHtml([p.address, placeArea].filter(Boolean).join(' · '))} · ${formatKm(distanceKm(p, distBase))}${state.location ? ' от вас' : ' от центра'}</div>
     ${p.hours ? `<div class="popup-meta">🕒 ${escapeHtml(p.hours)}</div>` : ''}${extras}
     <div class="popup-route-wrap">${route}</div>
     <div class="popup-links">${[site, phone, osm].filter(Boolean).join('')}</div>`;
@@ -222,10 +231,126 @@ function addElements(elements) {
   for (const element of elements || []) {
     const place = placeFromElement(element);
     if (!place) continue;
+    if (state.areaFeatures.length) assignAreaFromPolygons(place, state.areaFeatures);
     if (!state.places.has(place.id)) added++;
     state.places.set(place.id, place);
   }
   return added;
+}
+
+async function loadAreas() {
+  try {
+    const response = await fetch('/data/areas.json');
+    if (!response.ok) return;
+    const data = await response.json();
+    state.areaFeatures = data.features || [];
+    state.areaMap = new Map(state.areaFeatures.map(f => [f.properties.id, f]));
+    for (const place of state.places.values()) assignAreaFromPolygons(place, state.areaFeatures);
+    renderAreaPills();
+    updateAreaHighlightLayer();
+    state.listKey = '';
+    if (state.places.size) render();
+  } catch { /* fallback to bounding boxes */ }
+}
+
+function updateAreaHighlightLayer() {
+  const features = [];
+  const activeId = state.filters.area;
+  if (activeId && activeId !== 'all') {
+    if (activeId === 'Warszawa') {
+      // Show Warsaw city contour + subtle subgrid of all 18 districts
+      const city = state.areaMap.get('Warszawa');
+      if (city) features.push({ ...city, properties: { ...city.properties, mode: 'selected' } });
+      for (const f of state.areaFeatures) {
+        if (f.properties.group === 'district') features.push({ ...f, properties: { ...f.properties, mode: 'subgrid' } });
+      }
+    } else {
+      const f = state.areaMap.get(activeId);
+      if (f) features.push({ ...f, properties: { ...f.properties, mode: 'selected' } });
+    }
+  }
+  if (state.previewArea && state.previewArea !== 'all' && state.previewArea !== activeId) {
+    const pf = state.areaMap.get(state.previewArea);
+    if (pf) features.push({ ...pf, properties: { ...pf.properties, mode: 'preview' } });
+  }
+  areaHighlightGeo = { type: 'FeatureCollection', features };
+  map.getSource(AREA_SOURCE)?.setData(areaHighlightGeo);
+
+  const badge = $('activeAreaBadge');
+  if (badge) {
+    if (!activeId || activeId === 'all') {
+      badge.hidden = true;
+    } else {
+      const meta = state.areaMap.get(activeId)?.properties;
+      const distNote = meta?.group === 'suburb' ? (meta.distKm > 0 ? ` · ${meta.distKm} км от Варшавы` : ' · граница Варшавы') : (meta?.group === 'district' ? ' · район Варшавы' : '');
+      badge.hidden = false;
+      badge.innerHTML = `<span>📍 ${escapeHtml(meta?.nameRu || areaLabel(activeId))}${escapeHtml(distNote)}</span> <b>×</b>`;
+    }
+  }
+}
+
+function computeAreaCounts() {
+  const counts = new Map();
+  let warsawCount = 0;
+  const baseFilters = { ...activeFilters(), area: 'all' };
+  for (const p of state.places.values()) {
+    if (!matchesPlace(p, baseFilters)) continue;
+    if (p.district || p.area === 'Warszawa') warsawCount++;
+    const key = p.areaId || p.area;
+    if (key) counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  counts.set('Warszawa', warsawCount);
+  return counts;
+}
+
+function renderAreaPills() {
+  const container = $('areaPills');
+  if (!container) return;
+  const q = normalizeText($('areaSearchInput')?.value || '').trim();
+  const counts = computeAreaCounts();
+  let items = state.areaFeatures.filter(f => {
+    const g = f.properties.group;
+    if (g === 'city') return false;
+    if (q) return normalizeText(`${f.properties.id} ${f.properties.nameRu} ${f.properties.namePl}`).includes(q);
+    if (state.areaGroup === 'districts') return g === 'district';
+    if (state.areaGroup === 'suburbs') return g === 'suburb';
+    return true;
+  });
+  // Sort districts/suburbs: selected first, then by venue count descending (or distance for suburbs)
+  items.sort((a, b) => {
+    const aSel = a.properties.id === state.filters.area ? 1 : 0;
+    const bSel = b.properties.id === state.filters.area ? 1 : 0;
+    if (aSel !== bSel) return bSel - aSel;
+    if (a.properties.group === 'suburb' && b.properties.group === 'suburb' && !q) {
+      return (counts.get(b.properties.id) || 0) - (counts.get(a.properties.id) || 0) || (a.properties.distKm - b.properties.distKm);
+    }
+    return (counts.get(b.properties.id) || 0) - (counts.get(a.properties.id) || 0);
+  });
+
+  const limit = (q || state.areaExpanded || state.areaGroup === 'districts') ? items.length : 18;
+  const toggleBtn = $('toggleAllAreas');
+  if (toggleBtn) {
+    if (!q && state.areaGroup !== 'districts' && items.length > 18) {
+      toggleBtn.hidden = false;
+      toggleBtn.textContent = state.areaExpanded ? 'Свернуть ⌃' : `Все ${items.length} ⌄`;
+    } else {
+      toggleBtn.hidden = true;
+    }
+  }
+
+  const fixed = [
+    `<button class="area-pill ${state.filters.area === 'all' ? 'active' : ''}" data-area="all" type="button">Весь регион</button>`,
+    `<button class="area-pill ${state.filters.area === 'Warszawa' ? 'active' : ''}" data-area="Warszawa" type="button">Вся Варшава <small>${counts.get('Warszawa') ?? ''}</small></button>`
+  ];
+  const pills = items.slice(0, limit).map(f => {
+    const id = f.properties.id;
+    const c = counts.get(id) || 0;
+    const tip = f.properties.group === 'suburb'
+      ? `${f.properties.namePl} (${f.properties.distKm > 0 ? `${f.properties.distKm} км от края Варшавы` : 'граничит с Варшавой'})`
+      : `${f.properties.namePl} · район Варшавы`;
+    return `<button class="area-pill ${state.filters.area === id ? 'active' : ''}" data-area="${escapeHtml(id)}" type="button" title="${escapeHtml(tip)}">${escapeHtml(f.properties.nameRu)} <small>${c}</small></button>`;
+  });
+  container.innerHTML = [...fixed, ...pills].join('');
 }
 
 async function loadSnapshot() {
@@ -281,7 +406,7 @@ async function loadLiveArea({ manual = false } = {}) {
 function syncControls() {
   document.querySelectorAll('.chip').forEach(el => el.classList.toggle('active', el.dataset.sport === state.filters.sport));
   document.querySelectorAll('.chain-chip').forEach(el => el.classList.toggle('active', el.dataset.chain === state.filters.chain));
-  document.querySelectorAll('.area').forEach(el => el.classList.toggle('active', el.dataset.area === state.filters.area));
+  document.querySelectorAll('.area, .area-pill').forEach(el => el.classList.toggle('active', el.dataset.area === state.filters.area));
   $('waterFilter').checked = state.filters.water;
   $('saunaFilter').checked = state.filters.sauna;
   $('jacuzziFilter').checked = state.filters.jacuzzi;
@@ -304,11 +429,20 @@ function setSport(key) {
 
 function setArea(area, { move = true } = {}) {
   state.filters.area = area;
+  // Auto-switch area explorer tab so the chosen suburb or district pill is visible
+  const meta = state.areaMap.get(area)?.properties;
+  if (meta?.group === 'suburb' && state.areaGroup === 'districts') {
+    state.areaGroup = 'suburbs';
+    document.querySelectorAll('.area-group-tab').forEach(t => t.classList.toggle('active', t.dataset.group === 'suburbs'));
+  } else if (meta?.group === 'district' && state.areaGroup === 'suburbs') {
+    state.areaGroup = 'districts';
+    document.querySelectorAll('.area-group-tab').forEach(t => t.classList.toggle('active', t.dataset.group === 'districts'));
+  }
   syncControls();
   if (move) {
-  const box = areaBoxes[area];
-  if (box) map.fitBounds([[box[1], box[0]], [box[3], box[2]]], { padding: 40, duration: 750, essential: true });
-  else map.fitBounds(REGION_VIEW, { padding: 20, duration: 750, essential: true });
+    const box = meta?.bbox || areaBoxes[area];
+    if (box) map.fitBounds([[box[1], box[0]], [box[3], box[2]]], { padding: 48, maxZoom: 14.8, duration: 750, essential: true });
+    else map.fitBounds(REGION_VIEW, { padding: 20, duration: 750, essential: true });
   }
   render();
 }
@@ -331,6 +465,26 @@ function fitToMatches() {
 document.querySelectorAll('.chip').forEach(el => el.addEventListener('click', () => setSport(el.dataset.sport)));
 document.querySelectorAll('.chain-chip').forEach(el => el.addEventListener('click', () => setChain(el.dataset.chain)));
 document.querySelectorAll('.area').forEach(el => el.addEventListener('click', () => setArea(el.dataset.area)));
+$('areaPills')?.addEventListener('click', e => {
+  const pill = e.target.closest('.area-pill');
+  if (pill) setArea(pill.dataset.area);
+});
+$('areaPills')?.addEventListener('mouseover', e => {
+  const area = e.target.closest('.area-pill')?.dataset.area || null;
+  if (area !== state.previewArea) { state.previewArea = area; updateAreaHighlightLayer(); }
+});
+$('areaPills')?.addEventListener('mouseleave', () => {
+  if (state.previewArea) { state.previewArea = null; updateAreaHighlightLayer(); }
+});
+document.querySelectorAll('.area-group-tab').forEach(tab => tab.addEventListener('click', () => {
+  state.areaGroup = tab.dataset.group;
+  state.areaExpanded = false;
+  document.querySelectorAll('.area-group-tab').forEach(t => t.classList.toggle('active', t === tab));
+  renderAreaPills();
+}));
+$('areaSearchInput')?.addEventListener('input', () => renderAreaPills());
+$('toggleAllAreas')?.addEventListener('click', () => { state.areaExpanded = !state.areaExpanded; renderAreaPills(); });
+$('activeAreaBadge')?.addEventListener('click', () => setArea('all'));
 [['waterFilter', 'water'], ['saunaFilter', 'sauna'], ['jacuzziFilter', 'jacuzzi']].forEach(([id, key]) => $(id).addEventListener('change', () => {
   state.filters[key] = $(id).checked;
   render();
@@ -727,5 +881,6 @@ fetch('/api/status').then(r => r.json()).then(d => { const el = $('keyStatus'); 
 
 map.on('load', () => {
   document.querySelector('#map .maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-  ensureAccuracyLayer(); ensurePlaceLayers(map, placesGeo, highlightGeo); loadSnapshot();
+  ensureAccuracyLayer(); ensurePlaceLayers(map, placesGeo, highlightGeo, areaHighlightGeo);
+  loadAreas(); loadSnapshot();
 });

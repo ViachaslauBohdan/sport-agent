@@ -58,7 +58,63 @@ export const AREA_BOXES = {
 };
 
 const AREA_TERMS = {
-  'Pruszków': /pruszk|прушк/i, 'Piastów': /piast|пяст/i, 'Piaseczno': /piaseczn|пясечн/i, 'Warszawa': /warsz|warsaw|варшав/i
+  'Śródmieście': /srodmiesc|средмест|центр\s+варшав/i,
+  'Mokotów': /mokotow|мокот/i,
+  'Wola': /\bwola\b|\bwoli\b|вол[яиею]\b/i,
+  'Ursynów': /ursynow|урсын/i,
+  'Bielany': /bielan|белян/i,
+  'Praga-Południe': /praga[- ]?poludnie|праг\S*\s*полудн|саска|saska/i,
+  'Praga-Północ': /praga[- ]?polnoc|праг\S*\s*пулноц/i,
+  'Targówek': /targowek|таргув/i,
+  'Bemowo': /bemow|бемов/i,
+  'Ochota': /ochot|охот[аеыу]\b/i,
+  'Białołęka': /bialolek|бялоленк/i,
+  'Wawer': /\bwawer|вавер/i,
+  'Żoliborz': /zoliborz|жолибож/i,
+  'Wilanów': /wilanow|вилян/i,
+  'Włochy': /wloch|влох[иах]/i,
+  'Ursus': /\bursus|урсус/i,
+  'Wesoła': /wesol|весол/i,
+  'Rembertów': /rembertow|ремберт/i,
+  'Konstancin-Jeziorna': /konstancin|констанцин/i,
+  'Ożarów Mazowiecki': /ozarow|ожарув/i,
+  'Grodzisk Mazowiecki': /grodzisk|гродзиск/i,
+  'Nowy Dwór Mazowiecki': /nowy\s*dwor|новы[- ]?двур/i,
+  'Mińsk Mazowiecki': /minsk\s*maz|миньск/i,
+  'Góra Kalwaria': /gora\s*kalwaria|гура[- ]?кальвар/i,
+  'Podkowa Leśna': /podkowa|подкова/i,
+  'Stare Babice': /babice|бабице/i,
+  'Pruszków': /pruszk|прушк/i,
+  'Piastów': /piast|пяст/i,
+  'Piaseczno': /piaseczn|пясечн/i,
+  'Legionowo': /legionow|легионов/i,
+  'Otwock': /otwock|отвоцк/i,
+  'Józefów': /jozefow|юзефув/i,
+  'Marki': /\bmarki\b|\bmarkach\b|марк(и|ах)\b/i,
+  'Ząbki': /zabki|зомбк/i,
+  'Zielonka': /zielonk|зелёнк|зеленк/i,
+  'Kobyłka': /kobylk|кобылк/i,
+  'Wołomin': /wolomin|воломин/i,
+  'Radzymin': /radzymin|радзымин/i,
+  'Łomianki': /lomiank|ломянк/i,
+  'Jabłonna': /jablonn|яблонн/i,
+  'Nieporęt': /nieporet|непорент/i,
+  'Wieliszew': /wieliszew|велишев/i,
+  'Izabelin': /izabelin|изабелин/i,
+  'Raszyn': /raszyn|рашин/i,
+  'Lesznowola': /lesznowol|лешновол/i,
+  'Michałowice': /michalowic|михаловиц/i,
+  'Nadarzyn': /nadarzyn|надажин/i,
+  'Brwinów': /brwinow|брвинув/i,
+  'Milanówek': /milanowek|милянув/i,
+  'Sulejówek': /sulejowek|сулеюв/i,
+  'Wiązowna': /wiazown|вёнзовн|вязовн/i,
+  'Halinów': /halinow|халинув/i,
+  'Karczew': /karczew|карчев/i,
+  'Błonie': /\bbloni|блоне/i,
+  'Serock': /serock|сероцк/i,
+  'Tarczyn': /tarczyn|тарчин/i,
+  'Warszawa': /warsz|warsaw|варшав/i
 };
 
 const SPORT_TAGS = {
@@ -129,8 +185,76 @@ export function detectArea(lat, lon, tags = {}) {
   return 'Окрестности Варшавы';
 }
 
-const AREA_LABELS = { 'Warszawa': 'Варшава', 'Pruszków': 'Прушкув', 'Piastów': 'Пястув', 'Piaseczno': 'Пясечно' };
+export const AREA_LABELS = {
+  'Warszawa': 'Варшава',
+  'Śródmieście': 'Средместье', 'Mokotów': 'Мокотув', 'Wola': 'Воля', 'Ursynów': 'Урсынув',
+  'Bielany': 'Беляны', 'Praga-Południe': 'Прага-Полудне', 'Praga-Północ': 'Прага-Пулноц',
+  'Targówek': 'Таргувек', 'Bemowo': 'Бемово', 'Ochota': 'Охота', 'Białołęka': 'Бялоленка',
+  'Wawer': 'Вавер', 'Żoliborz': 'Жолибож', 'Wilanów': 'Вилянув', 'Włochy': 'Влохи',
+  'Ursus': 'Урсус', 'Wesoła': 'Весола', 'Rembertów': 'Рембертув',
+  'Pruszków': 'Прушкув', 'Piastów': 'Пястув', 'Piaseczno': 'Пясечно',
+  'Konstancin-Jeziorna': 'Констанцин-Езёрна', 'Lesznowola': 'Лешноволя', 'Raszyn': 'Рашин',
+  'Michałowice': 'Михаловице', 'Nadarzyn': 'Надажин', 'Brwinów': 'Брвинув',
+  'Podkowa Leśna': 'Подкова-Лесьна', 'Milanówek': 'Милянувек', 'Grodzisk Mazowiecki': 'Гродзиск-Мазовецки',
+  'Ożarów Mazowiecki': 'Ожарув-Мазовецки', 'Stare Babice': 'Старе-Бабице', 'Izabelin': 'Изабелин',
+  'Łomianki': 'Ломянки', 'Czosnów': 'Чоснув', 'Jabłonna': 'Яблонна', 'Legionowo': 'Легионово',
+  'Wieliszew': 'Велишев', 'Nieporęt': 'Непорент', 'Marki': 'Марки', 'Ząbki': 'Зомбки',
+  'Zielonka': 'Зелёнка', 'Kobyłka': 'Кобылка', 'Wołomin': 'Воломин', 'Radzymin': 'Радзымин',
+  'Sulejówek': 'Сулеювек', 'Halinów': 'Халинув', 'Wiązowna': 'Вёнзовна', 'Józefów': 'Юзефув',
+  'Otwock': 'Отвоцк', 'Karczew': 'Карчев', 'Celestynów': 'Целестынув', 'Góra Kalwaria': 'Гура-Кальвария',
+  'Prażmów': 'Пражмув', 'Tarczyn': 'Тарчин', 'Żabia Wola': 'Жабя-Воля', 'Błonie': 'Блоне',
+  'Leszno': 'Лешно', 'Nowy Dwór Mazowiecki': 'Новы-Двур-Мазовецки', 'Dębe Wielkie': 'Дембе-Вельке',
+  'Klembów': 'Клембув', 'Dąbrówka': 'Домбрувка', 'Serock': 'Сероцк', 'Pomiechówek': 'Помехувек',
+  'Zakroczym': 'Закрочим', 'Kołbiel': 'Колбель', 'Mińsk Mazowiecki': 'Миньск-Мазовецки',
+  'Stanisławów': 'Станиславув', 'Poświętne': 'Посвентне', 'Nasielsk': 'Насельск',
+  'Sobienie-Jeziory': 'Собене-Езёры', 'Somianka': 'Сомянка', 'Tłuszcz': 'Тлущ',
+  'Chynów': 'Хынув', 'Leoncin': 'Леонцин', 'Siennica': 'Сенница', 'Osieck': 'Осецк',
+  'Pokrzywnica': 'Покшивница', 'Grójec': 'Груец'
+};
 export const areaLabel = area => AREA_LABELS[area] || area;
+
+export function pointInRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+    const intersect = ((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / (yj - yi) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+export function pointInAreaFeature(lon, lat, feature) {
+  const b = feature?.properties?.bbox;
+  if (b && (lat < b[0] || lon < b[1] || lat > b[2] || lon > b[3])) return false;
+  const geom = feature?.geometry;
+  if (!geom) return false;
+  if (geom.type === 'Polygon') return pointInRing(lon, lat, geom.coordinates[0]);
+  if (geom.type === 'MultiPolygon') return geom.coordinates.some(poly => pointInRing(lon, lat, poly[0]));
+  return false;
+}
+
+/** Assigns exact Warsaw district or suburb polygon to a place using data/areas.json features. */
+export function assignAreaFromPolygons(place, areaFeatures = []) {
+  for (const f of areaFeatures) {
+    const g = f.properties?.group;
+    if (g === 'city') continue; // check specific 18 districts and 61 suburbs first
+    if (pointInAreaFeature(place.lon, place.lat, f)) {
+      const id = f.properties.id;
+      place.areaId = id;
+      if (g === 'district') {
+        place.district = id;
+        place.area = 'Warszawa';
+      } else {
+        place.district = null;
+        place.area = id;
+      }
+      const extra = normalizeText(`${id} ${areaLabel(id)} ${f.properties.nameRu || ''}`);
+      if (!place.raw.includes(extra)) place.raw += ` ${extra}`;
+      return id;
+    }
+  }
+  return place.area;
+}
 
 export function placeFromElement(element) {
   const tags = element?.tags || {};
@@ -169,7 +293,13 @@ export function matchesPlace(place, filters = {}) {
   const area = (filters.area && filters.area !== 'all') ? filters.area : lq?.area;
   const chain = (filters.chain && filters.chain !== 'all') ? filters.chain : lq?.chain;
   if (sport && sport !== 'all' && !place.sport.includes(sport)) return false;
-  if (area && area !== 'all' && place.area !== area) return false;
+  if (area && area !== 'all') {
+    if (area === 'Warszawa') {
+      if (place.area !== 'Warszawa' && !place.district) return false;
+    } else if (place.area !== area && place.areaId !== area && place.district !== area) {
+      return false;
+    }
+  }
   if (chain && chain !== 'all' && place.chain !== chain) return false;
   if ((filters.water || lq?.water) && !place.amenities.includes('Вода / бассейн')) return false;
   if ((filters.sauna || lq?.sauna) && !place.amenities.includes('Сауна')) return false;
@@ -220,13 +350,18 @@ export function parseSearch(search) {
   if (SPORT_TERMS.sauna.test(rest)) { result.sauna = true; rest = rest.replace(new RegExp(SPORT_TERMS.sauna.source, 'gi'), ' '); }
   if (SPORT_TERMS.swimming.test(rest)) { result.water = true; rest = rest.replace(new RegExp(SPORT_TERMS.swimming.source, 'gi'), ' '); }
   for (const [area, term] of Object.entries(AREA_TERMS)) {
-    if (term.test(rest)) { result.area = area; rest = rest.replace(new RegExp(`\\S*(${term.source})\\S*`, 'gi'), ' '); break; }
+    const normRest = normalizeText(rest);
+    if (term.test(rest) || term.test(normRest)) {
+      result.area = area;
+      rest = rest.replace(new RegExp(`\\S*(${term.source})\\S*`, 'gi'), ' ');
+      break;
+    }
   }
   result.text = rest.split(/[\s,.!?]+/).filter(word => word && !STOP_WORDS.has(word.toLowerCase())).join(' ');
   return result;
 }
 
-export function clampMapBounds(bounds, limits = { south: 52.02, west: 20.62, north: 52.48, east: 21.38, halfLat: 0.105, halfLon: 0.145 }) {
+export function clampMapBounds(bounds, limits = { south: 51.82, west: 20.40, north: 52.68, east: 21.71, halfLat: 0.105, halfLon: 0.145 }) {
   let south = Math.max(limits.south, bounds.south), west = Math.max(limits.west, bounds.west);
   let north = Math.min(limits.north, bounds.north), east = Math.min(limits.east, bounds.east);
   if (![south, west, north, east].every(Number.isFinite) || south >= north || west >= east) return null;

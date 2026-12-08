@@ -47,7 +47,26 @@
         <button class="chip" data-sport="fitness"><span>🏋️</span> Фитнес</button>
         <button class="chip" data-sport="sauna"><span>♨️</span> Сауна</button>
       </div>
-      <div class="extra-filters"><label class="check"><input type="checkbox" id="waterFilter" /><span class="box"></span> Вода / бассейн</label><label class="check"><input type="checkbox" id="saunaFilter" /><span class="box"></span> Сауна</label><label class="check"><input type="checkbox" id="jacuzziFilter" /><span class="box"></span> Джакузи</label><div class="divider"></div><button id="nearMe" class="nearby">◎ Рядом со мной</button></div>
+      <div class="extra-filters">
+        <label class="check"><input type="checkbox" id="waterFilter" /><span class="box"></span> Вода / бассейн</label>
+        <label class="check"><input type="checkbox" id="saunaFilter" /><span class="box"></span> Сауна</label>
+        <label class="check"><input type="checkbox" id="jacuzziFilter" /><span class="box"></span> Джакузи</label>
+        <div class="divider"></div>
+        <div class="near-group" id="nearGroup">
+          <button id="nearMe" class="nearby" type="button" title="Показать вашу текущую локацию и радиус поиска">◎ Рядом со мной</button>
+          <div id="radiusPanel" class="radius-panel" hidden>
+            <label for="radiusRange" class="radius-label">Радиус: <b id="radiusValue">3 км</b></label>
+            <input id="radiusRange" class="radius-slider" type="range" min="0.5" max="15" step="0.5" value="3" />
+            <div class="radius-presets">
+              <button type="button" data-km="1">1 км</button>
+              <button type="button" data-km="3" class="active">3 км</button>
+              <button type="button" data-km="5">5 км</button>
+              <button type="button" data-km="10">10 км</button>
+            </div>
+            <button id="stopLocation" class="stop-location" type="button" title="Отключить фильтр по радиусу и локацию">×</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section class="workspace">

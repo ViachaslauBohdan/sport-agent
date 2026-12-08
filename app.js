@@ -1,7 +1,7 @@
 import {
   WARSAW, SPORT_NAMES as sportNames, SPORT_ICONS as sportIcons, AREA_BOXES as areaBoxes, areaLabel,
   placeFromElement, distanceKm, matchesPlace, filterAndSortPlaces, parseSearch, clampMapBounds, snapBox, boxContains,
-  placesToGeoJSON, makeAccuracyCircle
+  placesToGeoJSON, makeAccuracyCircle, makeRadiusCircle, radiusBounds
 } from './app-core.js';
 import { registerPinImages, ensurePlaceLayers, SOURCE, HIGHLIGHT_SOURCE, LAYERS } from './map-layers.js';
 
@@ -26,10 +26,11 @@ const state = {
   filters: { sport: 'all', area: 'all', water: false, sauna: false, jacuzzi: false, search: '' },
   sort: 'distance',
   location: null,              // [lat, lon] of live geolocation, null when off
+  radiusKm: 3,                 // active radius around live location in km
   selected: null, hovered: null,
   snapshotLoaded: false, liveBoxes: [], listKey: ''
 };
-let placesGeo = EMPTY_GEO, highlightGeo = EMPTY_GEO, accuracyGeo = EMPTY_GEO;
+let placesGeo = EMPTY_GEO, highlightGeo = EMPTY_GEO, accuracyGeo = EMPTY_GEO, radiusGeo = EMPTY_GEO;
 let locationWatchId = null, userMarker = null, liveController = null;
 const popup = new maplibregl.Popup({ offset: { bottom: [0, -60], top: [0, 0], left: [12, -30], right: [-12, -30] }, closeButton: true, closeOnClick: false, maxWidth: '290px', className: 'place-popup' });
 let suppressPopupClose = false;
@@ -37,21 +38,27 @@ let suppressPopupClose = false;
 /* ---------- map layers ---------- */
 
 function ensureAccuracyLayer() {
+  if (!map.getSource('user-radius')) map.addSource('user-radius', { type: 'geojson', data: radiusGeo });
+  if (!map.getLayer('user-radius-fill')) map.addLayer({ id: 'user-radius-fill', type: 'fill', source: 'user-radius', paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.12 } });
+  if (!map.getLayer('user-radius-outline')) map.addLayer({ id: 'user-radius-outline', type: 'line', source: 'user-radius', paint: { 'line-color': '#2563eb', 'line-opacity': 0.72, 'line-width': 2 } });
   if (!map.getSource('user-accuracy')) map.addSource('user-accuracy', { type: 'geojson', data: accuracyGeo });
-  if (!map.getLayer('user-accuracy-fill')) map.addLayer({ id: 'user-accuracy-fill', type: 'fill', source: 'user-accuracy', paint: { 'fill-color': '#4285f4', 'fill-opacity': 0.1 } });
-  if (!map.getLayer('user-accuracy-outline')) map.addLayer({ id: 'user-accuracy-outline', type: 'line', source: 'user-accuracy', paint: { 'line-color': '#4285f4', 'line-opacity': 0.35, 'line-width': 1.5 } });
+  if (!map.getLayer('user-accuracy-fill')) map.addLayer({ id: 'user-accuracy-fill', type: 'fill', source: 'user-accuracy', paint: { 'fill-color': '#4285f4', 'fill-opacity': 0.16 } });
+  if (!map.getLayer('user-accuracy-outline')) map.addLayer({ id: 'user-accuracy-outline', type: 'line', source: 'user-accuracy', paint: { 'line-color': '#4285f4', 'line-opacity': 0.45, 'line-width': 1.5, 'line-dasharray': [2, 2] } });
 }
 map.on('style.load', () => { ensureAccuracyLayer(); ensurePlaceLayers(map, placesGeo, highlightGeo); });
 
 /* ---------- filtering ---------- */
 
-const filtered = () => [...state.places.values()].filter(p => matchesPlace(p, state.filters));
+const activeFilters = () => state.location ? { ...state.filters, location: state.location, radiusKm: state.radiusKm } : state.filters;
+const filtered = () => [...state.places.values()].filter(p => matchesPlace(p, activeFilters()));
 const origin = () => state.location || (() => { const c = map.getCenter(); return [c.lat, c.lng]; })();
 function viewBounds() {
   const b = map.getBounds();
   return [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
 }
 function visibleList(all = filtered()) {
+  // When live location radius is active, show every matching venue inside the blue circle sorted by distance
+  if (state.location) return filterAndSortPlaces(all, {}, state.location, state.sort);
   return filterAndSortPlaces(all, { bounds: viewBounds() }, origin(), state.sort);
 }
 
@@ -68,16 +75,25 @@ function render() {
 function renderList(all = filtered()) {
   const list = visibleList(all);
   const total = state.places.size;
-  $('resultCount').textContent = !total ? 'Загружаем…' : `${list.length} в области карты · ${all.length} всего`;
+  const radiusText = state.radiusKm < 1 ? `${Math.round(state.radiusKm * 1000)} м` : `${state.radiusKm} км`;
+  $('resultCount').textContent = !total
+    ? 'Загружаем…'
+    : state.location
+      ? `${list.length} в радиусе ${radiusText}`
+      : `${list.length} в области карты · ${all.length} всего`;
   $('resultsTitle').textContent = state.filters.sport === 'all' ? 'Места для спорта' : sportNames[state.filters.sport] || 'Места для спорта';
   const here = origin();
   const distBase = state.location || WARSAW;
-  const key = `${list.slice(0, 150).map(p => p.id).join('|')}#${state.location ? 'live' : here.map(n => n.toFixed(2)).join(',')}#${total}`;
+  const key = `${list.slice(0, 150).map(p => p.id).join('|')}#${state.location ? `live:${state.location.map(n => n.toFixed(4)).join(',')}:${state.radiusKm}` : here.map(n => n.toFixed(2)).join(',')}#${total}`;
   if (key === state.listKey) return markSelectedCard();
   state.listKey = key;
   if (!total) return;
   if (!list.length) {
     const hasFilters = state.filters.sport !== 'all' || state.filters.area !== 'all' || state.filters.water || state.filters.sauna || state.filters.jacuzzi || state.filters.search;
+    if (state.location) {
+      $('placeList').innerHTML = `<div class="empty">В радиусе <b>${escapeHtml(radiusText)}</b> вокруг вас совпадений не нашлось. Увеличь радиус поиска ползунком выше или ослабь фильтры.${hasFilters ? '<br><br><button class="nearby" data-action="reset">Сбросить фильтры</button>' : ''} <button class="nearby" data-action="expand-radius">Радиус 10 км</button></div>`;
+      return;
+    }
     $('placeList').innerHTML = `<div class="empty">${all.length ? 'В этой части карты совпадений нет. Отдали карту или передвинь её — совпадения есть в других местах.' : 'Совпадений нет. Попробуй убрать один из фильтров.'}${hasFilters ? '<br><br><button class="nearby" data-action="reset">Сбросить фильтры</button>' : ''}${all.length ? ' <button class="nearby" data-action="fit">Показать все совпадения</button>' : ''}</div>`;
     return;
   }
@@ -352,6 +368,7 @@ $('placeList').addEventListener('click', e => {
   const action = e.target.closest('[data-action]')?.dataset.action;
   if (action === 'reset') return resetFilters();
   if (action === 'fit') return fitToMatches();
+  if (action === 'expand-radius') return setRadiusKm(10, { fit: true });
   if (action === 'retry') return loadLiveArea({ manual: true });
   const card = e.target.closest('.place-card');
   if (card) selectPlace(card.dataset.id, { fly: true });
@@ -374,38 +391,132 @@ $('sortButton').addEventListener('click', () => {
 });
 $('refreshArea').addEventListener('click', () => loadLiveArea({ manual: true }));
 
-/* ---------- live location ---------- */
+/* ---------- live location & radius circle ---------- */
+
+function formatRadiusLabel(km) {
+  return km < 1 ? `${Math.round(km * 1000)} м` : `${Number(km.toFixed(1))} км`;
+}
+
+function fitToRadiusCircle(duration = 750) {
+  if (!state.location) return;
+  const [south, west, north, east] = radiusBounds(state.location[0], state.location[1], state.radiusKm);
+  map.fitBounds([[west, south], [east, north]], { padding: 48, maxZoom: 16.2, duration, essential: true });
+}
+
+function updateRadiusLayer() {
+  if (!state.location) {
+    radiusGeo = EMPTY_GEO;
+    map.getSource('user-radius')?.setData(radiusGeo);
+    return;
+  }
+  radiusGeo = makeRadiusCircle(state.location[0], state.location[1], state.radiusKm * 1000);
+  map.getSource('user-radius')?.setData(radiusGeo);
+}
+
+function syncRadiusControls() {
+  const label = formatRadiusLabel(state.radiusKm);
+  $('radiusValue').textContent = label;
+  $('radiusRange').value = String(state.radiusKm);
+  document.querySelectorAll('.radius-presets button').forEach(btn => {
+    btn.classList.toggle('active', Number(btn.dataset.km) === state.radiusKm);
+  });
+}
+
+function setRadiusKm(km, { fit = false } = {}) {
+  const next = Math.max(0.5, Math.min(20, Number(km) || 3));
+  state.radiusKm = next;
+  syncRadiusControls();
+  updateRadiusLayer();
+  state.listKey = '';
+  render();
+  if (fit && state.location) fitToRadiusCircle(500);
+}
+
+function applyUserPosition(latitude, longitude, accuracy = 50, { fly = false } = {}) {
+  state.location = [latitude, longitude];
+  // When user enables "Near me", clear rigid district filter so the circle itself defines the search area
+  if (state.filters.area !== 'all') {
+    state.filters.area = 'all';
+    syncControls();
+  }
+  accuracyGeo = makeAccuracyCircle(latitude, longitude, accuracy || 50);
+  map.getSource('user-accuracy')?.setData(accuracyGeo);
+  updateRadiusLayer();
+  if (!userMarker) {
+    const element = document.createElement('div');
+    element.className = 'user-location-marker';
+    element.title = 'Ваша текущая позиция';
+    userMarker = new maplibregl.Marker({ element, anchor: 'center' }).setLngLat([longitude, latitude]).addTo(map);
+  } else {
+    userMarker.setLngLat([longitude, latitude]);
+  }
+  $('nearMe').classList.add('tracking');
+  $('nearMe').textContent = '● Моя локация';
+  $('radiusPanel').hidden = false;
+  syncRadiusControls();
+  $('statusText').textContent = `Рядом с вами (${formatRadiusLabel(state.radiusKm)}) · точность ±${Math.round(accuracy || 0)} м`;
+  state.listKey = '';
+  render();
+  if (fly) fitToRadiusCircle(850);
+}
 
 function stopTracking() {
-  if (locationWatchId !== null) navigator.geolocation.clearWatch(locationWatchId);
-  locationWatchId = null; state.location = null; accuracyGeo = EMPTY_GEO;
-  userMarker?.remove(); userMarker = null; map.getSource('user-accuracy')?.setData(accuracyGeo);
-  $('nearMe').classList.remove('tracking'); $('nearMe').textContent = '◎ Рядом со мной';
-  state.listKey = ''; renderList();
+  if (locationWatchId !== null) navigator.geolocation?.clearWatch(locationWatchId);
+  locationWatchId = null;
+  state.location = null;
+  accuracyGeo = EMPTY_GEO;
+  radiusGeo = EMPTY_GEO;
+  userMarker?.remove();
+  userMarker = null;
+  map.getSource('user-accuracy')?.setData(accuracyGeo);
+  map.getSource('user-radius')?.setData(radiusGeo);
+  $('nearMe').classList.remove('tracking');
+  $('nearMe').textContent = '◎ Рядом со мной';
+  $('radiusPanel').hidden = true;
+  state.listKey = '';
+  render();
 }
-$('nearMe').addEventListener('click', () => {
-  if (locationWatchId !== null) { stopTracking(); $('statusText').textContent = 'Варшава и пригороды'; return; }
-  if (!navigator.geolocation) { $('statusText').textContent = 'Геолокация недоступна в этом браузере'; return; }
+
+function startTracking({ flyOnFirst = true } = {}) {
+  if (!navigator.geolocation) {
+    $('statusText').textContent = 'Геолокация недоступна в этом браузере';
+    return;
+  }
+  if (locationWatchId !== null && state.location) {
+    // Already tracking: keep location active and fly directly to current location & radius circle!
+    fitToRadiusCircle(750);
+    return;
+  }
   $('nearMe').textContent = '◌ Определяем…';
+  let firstFix = flyOnFirst;
   locationWatchId = navigator.geolocation.watchPosition(pos => {
-    const { latitude, longitude, accuracy } = pos.coords, first = !userMarker;
-    state.location = [latitude, longitude];
-    accuracyGeo = makeAccuracyCircle(latitude, longitude, accuracy || 50);
-    map.getSource('user-accuracy')?.setData(accuracyGeo);
-    if (!userMarker) {
-      const element = document.createElement('div');
-      element.className = 'user-location-marker'; element.title = 'Ваша текущая позиция';
-      userMarker = new maplibregl.Marker({ element, anchor: 'center' }).setLngLat([longitude, latitude]).addTo(map);
-    } else userMarker.setLngLat([longitude, latitude]);
-    if (first) map.flyTo({ center: [longitude, latitude], zoom: 14, speed: 1.2, essential: true });
-    $('nearMe').classList.add('tracking'); $('nearMe').textContent = '● Живая локация';
-    $('statusText').textContent = `Рядом с вами · точность ±${Math.round(accuracy || 0)} м`;
-    state.listKey = ''; renderList();
+    const { latitude, longitude, accuracy } = pos.coords;
+    const shouldFly = firstFix;
+    firstFix = false;
+    applyUserPosition(latitude, longitude, accuracy || 50, { fly: shouldFly });
   }, err => {
     stopTracking();
     $('statusText').textContent = err.code === 1 ? 'Разреши доступ к геолокации в браузере' : 'Не удалось определить локацию';
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
+}
+
+$('nearMe').addEventListener('click', () => startTracking({ flyOnFirst: true }));
+$('stopLocation').addEventListener('click', () => {
+  stopTracking();
+  $('statusText').textContent = 'Варшава и пригороды';
 });
+$('radiusRange').addEventListener('input', () => setRadiusKm(Number($('radiusRange').value), { fit: false }));
+$('radiusRange').addEventListener('change', () => fitToRadiusCircle(550));
+document.querySelectorAll('.radius-presets button').forEach(btn => {
+  btn.addEventListener('click', () => setRadiusKm(Number(btn.dataset.km), { fit: true }));
+});
+
+// Auto-restore live location if geolocation permission was already granted by the user
+if (navigator.permissions?.query) {
+  navigator.permissions.query({ name: 'geolocation' }).then(p => {
+    if (p.state === 'granted') startTracking({ flyOnFirst: true });
+  }).catch(() => {});
+}
 
 /* ---------- map tools ---------- */
 
@@ -480,7 +591,8 @@ function buildAgentCandidatePlaces(question) {
   const push = list => { for (const p of list) { if (candidates.size >= 60) break; candidates.set(p.id, p); } };
 
   // 1. Exact matches for question's parsed intent (sport + area + amenities)
-  const strictIntent = {};
+  const radiusFilter = state.location ? { location: state.location, radiusKm: state.radiusKm } : {};
+  const strictIntent = { ...radiusFilter };
   if (parsed.sport) strictIntent.sport = parsed.sport;
   if (parsed.area) strictIntent.area = parsed.area;
   if (parsed.water) strictIntent.water = true;
@@ -490,10 +602,10 @@ function buildAgentCandidatePlaces(question) {
     push(byDist(all.filter(p => matchesPlace(p, strictIntent))));
     // Also relax amenities if strict sport+amenity yielded few OSM matches (e.g. padel + sauna)
     if (parsed.sport && candidates.size < 25) {
-      push(byDist(all.filter(p => matchesPlace(p, { sport: parsed.sport, area: parsed.area || 'all' }))));
+      push(byDist(all.filter(p => matchesPlace(p, { ...radiusFilter, sport: parsed.sport, area: parsed.area || 'all' }))));
     }
     if ((parsed.sauna || parsed.jacuzzi || parsed.water) && candidates.size < 35) {
-      push(byDist(all.filter(p => matchesPlace(p, { area: parsed.area || 'all', sauna: parsed.sauna, jacuzzi: parsed.jacuzzi, water: parsed.water }))));
+      push(byDist(all.filter(p => matchesPlace(p, { ...radiusFilter, area: parsed.area || 'all', sauna: parsed.sauna, jacuzzi: parsed.jacuzzi, water: parsed.water }))));
     }
   }
   // 2. Currently visible / filtered places on the map
@@ -556,7 +668,7 @@ async function askAI(question) {
     const response = await fetch('/api/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, places: matches, filters: state.filters, history: chatHistory.slice(-6) })
+      body: JSON.stringify({ question, places: matches, filters: activeFilters(), history: chatHistory.slice(-6) })
     });
     const data = await response.json();
     waiting.remove();

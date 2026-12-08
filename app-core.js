@@ -141,6 +141,9 @@ export function matchesPlace(place, filters = {}) {
   if ((filters.sauna || lq?.sauna) && !place.amenities.includes('Сауна')) return false;
   if ((filters.jacuzzi || lq?.jacuzzi) && !place.amenities.includes('Джакузи')) return false;
   if (filters.named && !place.named) return false;
+  if (filters.location && Number.isFinite(filters.radiusKm) && filters.radiusKm > 0) {
+    if (distanceKm(place, filters.location) > filters.radiusKm) return false;
+  }
   if (filters.bounds && !inBounds(place, filters.bounds)) return false;
   const words = normalizeText(filters.search).trim().split(/\s+/).filter(Boolean);
   return words.every(word => place.raw.includes(word));
@@ -212,14 +215,24 @@ export function placesToGeoJSON(places, selectedId = null) {
   };
 }
 
-export function makeAccuracyCircle(lat, lon, radiusMeters) {
+export function makeRadiusCircle(lat, lon, radiusMeters, stepDeg = 4) {
   const points = [], earth = 6371008.8, lat1 = lat * Math.PI / 180, lon1 = lon * Math.PI / 180;
-  const angular = Math.max(12, Math.min(Number(radiusMeters) || 50, 5000)) / earth;
-  for (let bearing = 0; bearing <= 360; bearing += 8) {
-    const brng = bearing * Math.PI / 180;
+  const angular = Math.max(12, Math.min(Number(radiusMeters) || 50, 50_000)) / earth;
+  for (let bearing = 0; bearing <= 360; bearing += stepDeg) {
+    const brng = Math.min(bearing, 360) * Math.PI / 180;
     const lat2 = Math.asin(Math.sin(lat1) * Math.cos(angular) + Math.cos(lat1) * Math.sin(angular) * Math.cos(brng));
     const lon2 = lon1 + Math.atan2(Math.sin(brng) * Math.sin(angular) * Math.cos(lat1), Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2));
     points.push([lon2 * 180 / Math.PI, lat2 * 180 / Math.PI]);
   }
   return { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [points] } }] };
+}
+
+export function radiusBounds(lat, lon, radiusKm) {
+  const dLat = radiusKm / 111.32;
+  const dLon = radiusKm / (111.32 * Math.max(0.2, Math.cos(lat * Math.PI / 180)));
+  return [lat - dLat, lon - dLon, lat + dLat, lon + dLon];
+}
+
+export function makeAccuracyCircle(lat, lon, radiusMeters) {
+  return makeRadiusCircle(lat, lon, Math.min(Number(radiusMeters) || 50, 5000), 8);
 }

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f6f7f3" />
+  <title>Sportly — спорт рядом</title>
+  <link rel="preconnect" href="https://unpkg.com" />
+  <link rel="preconnect" href="https://tiles.openfreemap.org" />
+  <link href="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Sportly">
+      <span class="brand-mark">S</span><span>sportly<span class="brand-dot">.</span></span>
+    </a>
+    <div class="location-pill"><span class="pin-small">●</span> Варшава и пригороды <span class="chevron">⌄</span></div>
+    <div class="top-actions"><span class="live-dot"></span><span id="statusText">Карта обновляется из OpenStreetMap</span><button class="icon-button" id="settingsButton" title="Настройки AI">⚙</button></div>
+  </header>
+
+  <main class="shell">
+    <section class="intro">
+      <div><p class="eyebrow">ТВОЙ СПОРТИВНЫЙ ГИД ПО ГОРОДУ</p><h1>Найди своё<br /><em>место движения.</em></h1><p class="intro-copy">Клубы, корты, бассейны и сауны — рядом с тобой.</p></div>
+      <div class="intro-badge"><span>📍</span><div><b>Варшава</b><small>Прушкув · Пястув · Пясечно</small></div></div>
+    </section>
+
+    <section class="search-row">
+      <div class="searchbox"><span class="search-icon">⌕</span><input id="searchInput" placeholder="Падел, бассейн, сауна рядом…" autocomplete="off" /><button id="searchButton" class="search-submit">Найти <span>→</span></button></div>
+      <button class="ai-toggle" id="aiOpen"><span class="sparkle">✳</span> Спросить AI</button>
+    </section>
+
+    <section class="filter-wrap">
+      <div class="filter-label">ПОПУЛЯРНОЕ</div>
+      <div class="chips" id="sportChips">
+        <button class="chip active" data-sport="all"><span>✦</span> Всё</button>
+        <button class="chip" data-sport="padel"><span>🎾</span> Падел</button>
+        <button class="chip" data-sport="squash"><span>🏸</span> Сквош</button>
+        <button class="chip" data-sport="tennis"><span>🎾</span> Теннис</button>
+        <button class="chip" data-sport="table_tennis"><span>🏓</span> Настольный</button>
+        <button class="chip" data-sport="football"><span>⚽</span> Футбол</button>
+        <button class="chip" data-sport="swimming"><span>🏊</span> Бассейн</button>
+        <button class="chip" data-sport="fitness"><span>🏋️</span> Фитнес</button>
+        <button class="chip" data-sport="sauna"><span>♨</span> Сауна</button>
+      </div>
+      <div class="extra-filters"><label class="check"><input type="checkbox" id="waterFilter" /><span class="box"></span> Вода / бассейн</label><label class="check"><input type="checkbox" id="saunaFilter" /><span class="box"></span> Сауна</label><label class="check"><input type="checkbox" id="jacuzziFilter" /><span class="box"></span> Джакузи</label><div class="divider"></div><button id="nearMe" class="nearby">◎ Рядом со мной</button></div>
+    </section>
+
+    <section class="workspace">
+      <aside class="results-panel">
+        <div class="results-head"><div><div class="count-line"><span id="resultCount">Загружаем…</span><span class="fresh">● LIVE</span></div><h2 id="resultsTitle">Места для спорта</h2></div><button class="sort-button">Рядом сначала⌄</button></div>
+        <div class="area-tabs"><button class="area active" data-area="all">Все районы</button><button class="area" data-area="Warszawa">Варшава</button><button class="area" data-area="Pruszków">Прушкув</button><button class="area" data-area="Piastów">Пястув</button><button class="area" data-area="Piaseczno">Пясечно</button></div>
+        <div id="placeList" class="place-list"><div class="loading"><span class="spinner"></span> Ищем спортивные места вокруг Варшавы…</div></div>
+        <div class="map-note">Карта и данные мест: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>. Информация может быть неполной.</div>
+      </aside>
+      <div class="map-frame"><div id="map"></div><div class="map-overlay"><span class="map-key"><i class="key-dot"></i> Места на карте</span><div class="map-tools"><div class="style-picker"><button id="styleToggle" class="map-control style-toggle">Стиль <span>⌄</span></button><div id="styleMenu" class="style-menu"><button data-style="positron" class="style-option"><i class="style-swatch positron"></i><span>Чистая</span></button><button data-style="bright" class="style-option active"><i class="style-swatch bright"></i><span>Яркая</span></button><button data-style="liberty" class="style-option"><i class="style-swatch liberty"></i><span>Детальная</span></button><button data-style="dark" class="style-option"><i class="style-swatch dark"></i><span>Тёмная</span></button></div></div><button id="tiltMap" class="map-control tilt-button" title="Наклонить карту">3D</button><button id="fullscreenMap" class="map-control" title="Развернуть карту">⛶</button><button id="recenter" class="map-control" title="Весь регион">⌖</button></div></div><div class="map-scale">Варшава и окрестности</div></div>
+    </section>
+    <footer><span>SPORTLY <span class="brand-dot">●</span></span><span>Двигайся так, как нравится тебе.</span><button id="footerSettings">Подключить OpenAI ↗</button></footer>
+  </main>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="ai-drawer" id="aiDrawer" aria-label="Спортивный AI-гид">
+    <div class="drawer-head"><div class="ai-avatar">✳</div><div><b>Спортивный AI-гид</b><small>Помогу выбрать место</small></div><button id="closeDrawer" class="close">×</button></div>
+    <div class="chat-body" id="chatBody"><div class="bot-message">Привет! Расскажи, что ищешь — подберу места из результатов на карте. Например: <b>«Хочу падел и сауну после игры на юге Варшавы»</b>.</div><div class="suggestions"><button>Падел с сауной</button><button>Бассейн и джакузи</button><button>Теннис рядом с Пясечно</button></div></div>
+    <form class="chat-form" id="chatForm"><input id="chatInput" placeholder="Спроси про спорт рядом…" /><button aria-label="Отправить">↑</button></form><div class="privacy-note">Ответ AI основан на данных карты. Проверяй детали у клуба.</div>
+  </aside>
+
+  <div class="modal-backdrop" id="settingsModal"><section class="settings-card"><button class="close modal-close" id="closeSettings">×</button><div class="eyebrow">НАСТРОЙКИ ИНТЕГРАЦИИ</div><h2>Подключение OpenAI</h2><p>Ключ API хранится на сервере и не отправляется в браузер. Добавь его в переменную среды <code>OPENAI_API_KEY</code>, затем перезапусти приложение.</p><div class="key-status" id="keyStatus"><span class="status-light"></span><span>Проверяем подключение…</span></div><div class="setup-code">OPENAI_API_KEY=sk-…<br />npm start</div><button class="primary-button" id="doneSettings">Понятно</button></section></div>
+  <script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

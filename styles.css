@@ -36,26 +36,35 @@
 .popup-meta{font-size:10px;color:#6e7b72;margin-bottom:3px}
 .popup-tags{display:flex;flex-wrap:wrap;gap:4px;margin:7px 0 6px}
 .popup-tags span{background:#eaf4ea;color:#2b704c;border-radius:5px;padding:2px 6px;font-size:9px;font-weight:600}
+.popup-route-wrap{margin-top:9px}
+.popup-route-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:100%;padding:7px 11px;border-radius:9px;background:#2563eb;color:#fff!important;font-size:10.5px;font-weight:700;text-decoration:none!important;box-shadow:0 2px 8px #2563eb33;transition:background .14s,transform .14s}
+.popup-route-btn:hover{background:#1d4ed8;transform:translateY(-1px)}
 .popup-links{display:flex;flex-wrap:wrap;gap:10px;border-top:1px solid #eef1ec;margin-top:8px;padding-top:7px;font-size:10px;font-weight:600}
 .popup-links a{color:#2d7654;text-decoration:none}
 .popup-links a:hover{text-decoration:underline}
 .clear-search{border:0;background:none;color:#8c9890;font-size:19px;line-height:1;padding:0 9px}
 .clear-search:hover{color:#17231e}
 .place-card{grid-template-columns:49px 1fr auto}
+.place-side{display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:6px}
+.card-route{display:inline-flex;align-items:center;padding:3px 7px;border-radius:6px;background:#eff6ff;border:1px solid #dbeafe;color:#1d4ed8;font-size:8.5px;font-weight:700;text-decoration:none;white-space:nowrap;transition:background .12s,color .12s}
+.card-route:hover{background:#2563eb;border-color:#2563eb;color:#fff}
 .place-card.hovered{background:#f3f8f2}
 .place-card.selected{background:#eef6ee;box-shadow:inset 3px 0 0 #2d7654}
 .more-note{padding:12px 16px;text-align:center;font-size:9.5px;color:#7d8880;background:#fafbf9}
-.map-refresh{display:inline-flex;align-items:center;gap:6px;font-weight:600;transition:background .15s,color .15s}
+.map-overlay{align-items:flex-start}
+.map-refresh{display:inline-flex;align-items:center;align-self:flex-start;gap:6px;height:35px;padding:0 11px;font-weight:600;transition:background .15s,color .15s}
 .map-refresh:hover{background:#f5faf5;color:#2d7654}
 .map-refresh.loading .key-dot{animation:spin .9s linear infinite;border-radius:2px}
 .maplibregl-ctrl-attrib{font-size:10px!important;background:rgba(255,255,255,.86)!important}
 .agent-action-badge{display:inline-flex;align-items:center;gap:5px;margin-bottom:7px;padding:3px 8px;border-radius:12px;background:#e8f3ea;color:#276b48;font-size:9.5px;font-weight:700}
 .agent-text b{color:#17231e}
 .agent-picks{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid #eef1ec}
-.agent-pick{display:inline-flex;align-items:center;gap:5px;border:1px solid #d5e6d8;background:#f4faf4;color:#235f40;border-radius:16px;padding:5px 10px;font-size:10px;font-weight:600;transition:background .14s,transform .14s;max-width:100%}
-.agent-pick span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px}
-.agent-pick em{font-style:normal;color:#68957a}
-.agent-pick:hover{background:#e4f2e5;transform:translateY(-1px)}
+.agent-pick-group{display:inline-flex;align-items:center;border:1px solid #d5e6d8;border-radius:16px;overflow:hidden;background:#f4faf4;max-width:100%}
+.agent-pick{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;color:#235f40;padding:5px 9px;font-size:10px;font-weight:600;transition:background .14s;max-width:100%}
+.agent-pick span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+.agent-pick:hover{background:#e4f2e5}
+.agent-route{display:inline-flex;align-items:center;padding:5px 8px;border-left:1px solid #d5e6d8;background:#eff6ff;color:#1d4ed8;font-size:9.5px;font-weight:700;text-decoration:none;white-space:nowrap;transition:background .14s,color .14s}
+.agent-route:hover{background:#2563eb;color:#fff}
 .agent-thinking{color:#6d7b72;font-style:italic}
 .sport-marker{appearance:none;position:relative;width:38px;height:43px;padding:0;border:0;background:transparent;cursor:pointer;filter:drop-shadow(0 3px 5px #1634213d);transition:transform .16s}
 .sport-marker:before{content:'';position:absolute;left:6px;top:1px;width:26px;height:26px;border:2px solid white;border-radius:50% 50% 50% 8px;transform:rotate(-45deg);background:#327850}

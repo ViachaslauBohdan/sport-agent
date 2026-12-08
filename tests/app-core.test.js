@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AREA_BOXES, SPORT_NAMES, amenitiesFromTags, clampMapBounds, detectArea, distanceKm,
-  filterAndSortPlaces, makeAccuracyCircle, matchSportFromSearch, matchesPlace,
-  parseSearch, placeFromElement, placesToGeoJSON, sportsFromTags
+  filterAndSortPlaces, googleMapsRouteUrl, makeAccuracyCircle, makeRadiusCircle, matchSportFromSearch, matchesPlace,
+  parseSearch, placeFromElement, placesToGeoJSON, radiusBounds, sportsFromTags
 } from '../app-core.js';
 
 const sportTags = {
@@ -111,4 +111,24 @@ test('placesToGeoJSON outputs valid point features with sport icon keys', () => 
   assert.equal(geo.features[0].properties.icon, 'padel');
   assert.equal(geo.features[0].properties.selected, 1);
   assert.deepEqual(geo.features[0].geometry.coordinates, [21.01, 52.23]);
+});
+
+test('radius filtering keeps only venues inside the blue circle around user location', () => {
+  const userLoc = [52.23, 21.01]; // right at venues[0]
+  assert.deepEqual(venues.filter(p => matchesPlace(p, { location: userLoc, radiusKm: 2 })).map(p => p.id), ['node/1']);
+  assert.equal(venues.filter(p => matchesPlace(p, { location: userLoc, radiusKm: 30 })).length, 3);
+  const circle = makeRadiusCircle(userLoc[0], userLoc[1], 3000);
+  assert.ok(circle.features[0].geometry.coordinates[0].length > 80);
+  const box = radiusBounds(userLoc[0], userLoc[1], 3);
+  assert.ok(box[0] < userLoc[0] && box[2] > userLoc[0] && box[1] < userLoc[1] && box[3] > userLoc[1]);
+});
+
+test('googleMapsRouteUrl builds Google Maps directions with origin when user location is active', () => {
+  const urlWithoutLoc = googleMapsRouteUrl(venues[0], null);
+  assert.match(urlWithoutLoc, /google\.com\/maps\/dir\/\?api=1&destination=52\.23%2C21\.01/);
+  assert.doesNotMatch(urlWithoutLoc, /origin=/);
+
+  const urlWithLoc = googleMapsRouteUrl(venues[0], [52.2297, 21.0122]);
+  assert.match(urlWithLoc, /origin=52\.229700%2C21\.012200/);
+  assert.match(urlWithLoc, /destination=52\.23%2C21\.01/);
 });

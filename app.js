@@ -1,7 +1,7 @@
 import {
   WARSAW, SPORT_NAMES as sportNames, SPORT_ICONS as sportIcons, AREA_BOXES as areaBoxes, areaLabel,
   placeFromElement, distanceKm, matchesPlace, filterAndSortPlaces, parseSearch, clampMapBounds, snapBox, boxContains,
-  placesToGeoJSON, makeAccuracyCircle, makeRadiusCircle, radiusBounds
+  placesToGeoJSON, makeAccuracyCircle, makeRadiusCircle, radiusBounds, googleMapsRouteUrl
 } from './app-core.js';
 import { registerPinImages, ensurePlaceLayers, SOURCE, HIGHLIGHT_SOURCE, LAYERS } from './map-layers.js';
 
@@ -100,11 +100,12 @@ function renderList(all = filtered()) {
   $('placeList').innerHTML = list.slice(0, 150).map(p => {
     const tags = [...p.sport.filter(s => s !== 'other').map(s => sportNames[s]), ...p.amenities.filter(a => !(a === 'Сауна' && p.sport.includes('sauna')))].slice(0, 4);
     const meta = [p.address, areaLabel(p.area)].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+    const gmaps = googleMapsRouteUrl(p, state.location);
     return `<article class="place-card ${p.id === state.selected ? 'selected' : ''}" data-id="${escapeHtml(p.id)}" tabindex="0">
       <div class="place-icon">${iconFor(p)}</div>
       <div class="place-info"><div class="place-name">${escapeHtml(p.name)}</div><div class="place-meta">${escapeHtml(meta)}</div>
       <div class="tag-row">${(tags.length ? tags : ['Место спорта']).map(x => `<span class="tag ${p.amenities.includes(x) ? 'green' : ''}">${escapeHtml(x)}</span>`).join('')}</div></div>
-      <div class="place-distance">${formatKm(distanceKm(p, distBase))}</div></article>`;
+      <div class="place-side"><div class="place-distance">${formatKm(distanceKm(p, distBase))}</div><a class="card-route" href="${escapeHtml(gmaps)}" target="_blank" rel="noreferrer" title="Построить маршрут в Google Maps">Маршрут ↗</a></div></article>`;
   }).join('') + (list.length > 150 ? `<div class="more-note">Показаны 150 ближайших из ${list.length}. Приблизь карту, чтобы увидеть остальные.</div>` : '');
 }
 
@@ -140,13 +141,15 @@ function popupHtml(p) {
   const extras = p.amenities.length ? `<div class="popup-tags">${p.amenities.map(a => `<span>${escapeHtml(a)}</span>`).join('')}</div>` : '';
   const site = p.website ? `<a href="${escapeHtml(/^https?:\/\//.test(p.website) ? p.website : `https://${p.website}`)}" target="_blank" rel="noreferrer">Сайт ↗</a>` : '';
   const phone = p.phone ? `<a href="tel:${escapeHtml(p.phone.split(';')[0].replace(/\s/g, ''))}">${escapeHtml(p.phone.split(';')[0])}</a>` : '';
-  const route = `<a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}" target="_blank" rel="noreferrer">Маршрут ↗</a>`;
+  const gmapsUrl = googleMapsRouteUrl(p, state.location);
+  const route = `<a class="popup-route-btn" href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noreferrer">📍 Google Maps маршрут ↗</a>`;
   const osm = `<a href="https://www.openstreetmap.org/${escapeHtml(p.id)}" target="_blank" rel="noreferrer">OSM</a>`;
   const distBase = state.location || WARSAW;
   return `<div class="popup-title">${escapeHtml(p.name)}</div><div class="popup-sports">${escapeHtml(sports)}</div>
     <div class="popup-meta">${escapeHtml([p.address, areaLabel(p.area)].filter(Boolean).join(' · '))} · ${formatKm(distanceKm(p, distBase))}${state.location ? ' от вас' : ' от центра'}</div>
     ${p.hours ? `<div class="popup-meta">🕒 ${escapeHtml(p.hours)}</div>` : ''}${extras}
-    <div class="popup-links">${[route, site, phone, osm].filter(Boolean).join('')}</div>`;
+    <div class="popup-route-wrap">${route}</div>
+    <div class="popup-links">${[site, phone, osm].filter(Boolean).join('')}</div>`;
 }
 
 function selectPlace(id, { fly = false, scrollCard = false } = {}) {
@@ -365,6 +368,7 @@ $('clearSearch').addEventListener('click', () => {
 });
 
 $('placeList').addEventListener('click', e => {
+  if (e.target.closest('.card-route')) return; // let direct Google Maps route link open natively
   const action = e.target.closest('[data-action]')?.dataset.action;
   if (action === 'reset') return resetFilters();
   if (action === 'fit') return fitToMatches();
@@ -457,6 +461,10 @@ function applyUserPosition(latitude, longitude, accuracy = 50, { fly = false } =
   $('statusText').textContent = `Рядом с вами (${formatRadiusLabel(state.radiusKm)}) · точность ±${Math.round(accuracy || 0)} м`;
   state.listKey = '';
   render();
+  if (state.selected && popup.isOpen()) {
+    const sel = state.places.get(state.selected);
+    if (sel) popup.setHTML(popupHtml(sel));
+  }
   if (fly) fitToRadiusCircle(850);
 }
 
@@ -563,7 +571,7 @@ function addMessage(text, { user = false, recommendedIds = [], appliedBadge = ''
     const recs = recommendedIds.map(id => state.places.get(id)).filter(Boolean);
     if (recs.length) {
       html += `<div class="agent-picks">${recs.map(p =>
-        `<button type="button" class="agent-pick" data-place-id="${escapeHtml(p.id)}">${iconFor(p)} <span>${escapeHtml(p.name)}</span> <em>↗</em></button>`
+        `<span class="agent-pick-group"><button type="button" class="agent-pick" data-place-id="${escapeHtml(p.id)}">${iconFor(p)} <span>${escapeHtml(p.name)}</span></button><a class="agent-route" href="${escapeHtml(googleMapsRouteUrl(p, state.location))}" target="_blank" rel="noreferrer" title="Маршрут в Google Maps">Маршрут ↗</a></span>`
       ).join('')}</div>`;
     }
     div.innerHTML = html;

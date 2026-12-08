@@ -233,6 +233,14 @@ export function radiusBounds(lat, lon, radiusKm) {
   return [lat - dLat, lon - dLon, lat + dLat, lon + dLon];
 }
 
+export function googleMapsRouteUrl(place, userLocation = null) {
+  const params = new URLSearchParams({ api: '1', destination: `${place.lat},${place.lon}` });
+  if (Array.isArray(userLocation) && userLocation.length === 2 && userLocation.every(Number.isFinite)) {
+    params.set('origin', `${userLocation[0].toFixed(6)},${userLocation[1].toFixed(6)}`);
+  }
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
 export function makeAccuracyCircle(lat, lon, radiusMeters) {
   return makeRadiusCircle(lat, lon, Math.min(Number(radiusMeters) || 50, 5000), 8);
 }

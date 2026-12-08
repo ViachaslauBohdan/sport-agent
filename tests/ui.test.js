@@ -7,7 +7,7 @@ const app = await readFile(new URL('../app.js', import.meta.url), 'utf8');
 const layers = await readFile(new URL('../map-layers.js', import.meta.url), 'utf8');
 
 test('all map, location, search, district, sort and amenity controls exist and have handlers', () => {
-  for (const id of ['map', 'searchInput', 'clearSearch', 'searchButton', 'nearMe', 'recenter', 'tiltMap', 'fullscreenMap', 'styleToggle', 'styleMenu', 'sortButton', 'refreshArea', 'waterFilter', 'saunaFilter', 'jacuzziFilter', 'placeList', 'resultCount']) {
+  for (const id of ['map', 'searchInput', 'clearSearch', 'searchButton', 'nearMe', 'radiusPanel', 'radiusRange', 'radiusValue', 'stopLocation', 'recenter', 'tiltMap', 'fullscreenMap', 'styleToggle', 'styleMenu', 'sortButton', 'refreshArea', 'waterFilter', 'saunaFilter', 'jacuzziFilter', 'placeList', 'resultCount']) {
     assert.match(html, new RegExp(`id="${id}"`), `markup includes #${id}`);
   }
   for (const area of ['Warszawa', 'Pruszków', 'Piastów', 'Piaseczno']) assert.match(html, new RegExp(`data-area="${area}"`));
